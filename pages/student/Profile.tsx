@@ -10,6 +10,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import InstallTutorial from '../../components/shared/InstallTutorial';
 import ConfirmDialog from '../../components/shared/ConfirmDialog';
 import ToggleSwitch from '../../components/shared/ToggleSwitch';
+import { buildFocusModeUpdate } from '../../utils/userPreferences';
 import { formatToWhatsappUrl } from '../../utils/phoneUtils';
 import { getFirstName } from '../../utils/textUtils';
 import { getOptimizedImageUrl } from '../../utils/imageUtils';
@@ -764,7 +765,7 @@ const StudentProfile: React.FC = () => {
                             </div>
                             <ToggleSwitch
                                 checked={Boolean(preferences.focusMode)}
-                                onChange={(checked) => updatePreferences({ focusMode: checked })}
+                                onChange={(checked) => updatePreferences(buildFocusModeUpdate(checked))}
                                 label="Alternar Modo Foco"
                             />
                         </div>

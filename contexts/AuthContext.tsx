@@ -3,6 +3,13 @@ import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
 import toast from 'react-hot-toast';
 import { removeActiveWorkout } from '../utils/activeWorkoutStorage';
+import {
+    UserPreferences,
+    DEFAULT_USER_PREFERENCES,
+    normalizeUserPreferences
+} from '../utils/userPreferences';
+
+export type { UserPreferences };
 
 type Role = 'admin' | 'coach' | 'student' | null;
 
@@ -18,11 +25,6 @@ interface AuthContextType {
     loading: boolean;
     signOut: () => Promise<void>;
     updatePreferences: (prefs: Partial<UserPreferences>) => Promise<void>;
-}
-
-interface UserPreferences {
-    focusMode: boolean;
-    [key: string]: any;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -65,7 +67,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const [status, setStatus] = useState<string | null>(null);
     const [expiresAt, setExpiresAt] = useState<string | null>(null);
     const [coachExpiresAt, setCoachExpiresAt] = useState<string | null>(null);
-    const [preferences, setPreferences] = useState<UserPreferences>({ focusMode: false });
+    const [preferences, setPreferences] = useState<UserPreferences>({ ...DEFAULT_USER_PREFERENCES });
     const [loading, setLoading] = useState(true);
 
     const prevUserId = React.useRef<string | null>(null);
@@ -78,7 +80,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             if (cached.avatarUrl) setAvatarUrl(cached.avatarUrl);
             if (cached.expiresAt) setExpiresAt(cached.expiresAt);
             if (cached.coachExpiresAt) setCoachExpiresAt(cached.coachExpiresAt);
-            if (cached.preferences) setPreferences(cached.preferences);
+            if (cached.preferences) setPreferences(normalizeUserPreferences(cached.preferences));
             return true;
         }
         return false;
@@ -140,7 +142,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 setStatus(null);
                 setExpiresAt(null);
                 setCoachExpiresAt(null);
-                setPreferences({ focusMode: false });
+                setPreferences({ ...DEFAULT_USER_PREFERENCES });
                 setLoading(false);
             }
         });
@@ -168,14 +170,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             let resolvedAvatar: string | null = null;
             let resolvedExpiresAt: string | null = null;
             let resolvedCoachExpiresAt: string | null = null;
-            let resolvedPrefs: UserPreferences = { focusMode: false };
+            let resolvedPrefs: UserPreferences = { ...DEFAULT_USER_PREFERENCES };
 
             if (profile) {
                 resolvedRole = profile.role as Role;
                 resolvedStatus = profile.status;
                 resolvedAvatar = profile.avatar_url;
                 if (profile.preferences) {
-                    resolvedPrefs = profile.preferences;
+                    resolvedPrefs = normalizeUserPreferences(profile.preferences);
                 }
 
                 setRole(resolvedRole);
@@ -303,13 +305,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setCoachExpiresAt(null);
         setSession(null);
         setUser(null);
-        setPreferences({ focusMode: false });
+        setPreferences({ ...DEFAULT_USER_PREFERENCES });
     };
 
     const updatePreferences = async (newPrefs: Partial<UserPreferences>) => {
         if (!user) return;
         try {
-            const updated = { ...preferences, ...newPrefs };
+            const updated = normalizeUserPreferences({ ...preferences, ...newPrefs });
             const { error } = await supabase
                 .from('profiles')
                 .update({ preferences: updated })
@@ -317,6 +319,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
             if (error) throw error;
             setPreferences(updated);
+
+            const cached = getCachedAuthProfile(user.id);
+            if (cached) {
+                setCachedAuthProfile(user.id, { ...cached, preferences: updated });
+            }
         } catch (error) {
             console.error('Error updating preferences:', error);
             toast.error('Erro ao salvar preferências.');
