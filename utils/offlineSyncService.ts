@@ -30,6 +30,13 @@ export interface OfflineExerciseFeedback {
     feedback_text: string;
 }
 
+export interface OfflineExerciseSubstitution {
+    workout_item_id?: string | null;
+    original_exercise_id: string;
+    substitute_exercise_id: string;
+    reason?: string | null;
+}
+
 export interface OfflineWorkoutPayload {
     workoutLog: {
         student_id: string;
@@ -41,6 +48,7 @@ export interface OfflineWorkoutPayload {
     };
     setLogs: OfflineSetLog[];
     exerciseFeedbacks: OfflineExerciseFeedback[];
+    exerciseSubstitutions?: OfflineExerciseSubstitution[];
 }
 
 export interface OfflineQueueItem {
@@ -146,7 +154,7 @@ export async function flushOfflineQueue(): Promise<{ syncedCount: number; failed
     for (const item of queue) {
         let insertedLogId: string | null = null;
         try {
-            const { workoutLog, setLogs, exerciseFeedbacks } = item.payload;
+            const { workoutLog, setLogs, exerciseFeedbacks, exerciseSubstitutions } = item.payload;
 
             // 1. Deduplicação / Idempotência: Checar se já existe um log idêntico no Supabase
             let logId: string | null = null;
@@ -244,6 +252,30 @@ export async function flushOfflineQueue(): Promise<{ syncedCount: number; failed
                         .insert(feedbacksToInsert);
 
                     if (feedbackError) throw feedbackError;
+                }
+            }
+
+            // 4. Inserir substituições de exercícios (se houver)
+            if (exerciseSubstitutions && exerciseSubstitutions.length > 0 && logId) {
+                const { count: existingSubCount, error: subCountErr } = await (supabase
+                    .from('workout_exercise_substitutions') as any)
+                    .select('id', { count: 'exact', head: true })
+                    .eq('workout_log_id', logId);
+
+                if (!subCountErr && (!existingSubCount || existingSubCount === 0)) {
+                    const subsToInsert = exerciseSubstitutions.map(sub => ({
+                        workout_log_id: logId,
+                        workout_item_id: sub.workout_item_id ?? null,
+                        original_exercise_id: sub.original_exercise_id,
+                        substitute_exercise_id: sub.substitute_exercise_id,
+                        reason: sub.reason ?? null
+                    }));
+
+                    const { error: subError } = await (supabase
+                        .from('workout_exercise_substitutions') as any)
+                        .insert(subsToInsert);
+
+                    if (subError) throw subError;
                 }
             }
 

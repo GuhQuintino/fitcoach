@@ -11,6 +11,19 @@ import DescriptionModal from '../../components/shared/DescriptionModal';
 import ExerciseHistoryModal from '../../components/shared/ExerciseHistoryModal';
 import RPEGuideModal from '../../components/coach/editor/RPEGuideModal';
 import MethodGuideModal from '../../components/shared/MethodGuideModal';
+import SubstituteExerciseModal from '../../components/student/SubstituteExerciseModal';
+import { cacheExerciseCatalog, getCachedExerciseCatalog } from '../../utils/offlineCacheService';
+import { normalizeMuscleWeights } from '../../utils/muscleUtils';
+import {
+    applyExerciseSubstitutionToItem,
+    extractExerciseSubstitutions,
+    getSubstitutionReasonLabel,
+    mergeActiveWorkoutExercise,
+    revertExerciseSubstitution,
+    SubstitutableExercise,
+    SubstitutedFromSnapshot
+} from '../../utils/exerciseSubstitution';
+import { STUDENT_DEMO_SUBSTITUTE_CATALOG } from '../../utils/studentDemoFixtures';
 import { isWorkoutStale, autoFinalizeWorkout, SavedWorkout } from '../../utils/staleWorkoutService';
 import { saveOfflineWorkout, OfflineWorkoutPayload } from '../../utils/offlineSyncService';
 import { cacheWorkoutExecution, getCachedWorkoutExecution } from '../../utils/offlineCacheService';
@@ -121,6 +134,10 @@ interface TriggerExercise {
     feedback?: string;
     group_id?: string | null;
     group_position?: number | null;
+    muscle_group?: string | null;
+    muscle_weights?: Record<string, number>;
+    substituted_from?: SubstitutedFromSnapshot;
+    substitution_reason?: string | null;
     sets: TriggerSet[];
 }
 
@@ -289,6 +306,35 @@ const WorkoutExecution: React.FC = () => {
     const [historyModal, setHistoryModal] = useState<{ open: boolean, exerciseId: string | null, exerciseName: string }>({
         open: false, exerciseId: null, exerciseName: ''
     });
+
+    // Substituição de exercícios similares
+    const [exerciseMenuOpenIdx, setExerciseMenuOpenIdx] = useState<number | null>(null);
+    const [substituteModal, setSubstituteModal] = useState<{ open: boolean; exIndex: number | null }>({
+        open: false, exIndex: null
+    });
+    const [revertConfirmIdx, setRevertConfirmIdx] = useState<number | null>(null);
+    const [exerciseCatalog, setExerciseCatalog] = useState<SubstitutableExercise[]>([]);
+    const [loadingCatalog, setLoadingCatalog] = useState(false);
+    const [catalogFromCache, setCatalogFromCache] = useState(false);
+
+    useEffect(() => {
+        if (exerciseMenuOpenIdx === null) return;
+        const handleOutside = (e: MouseEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (!target?.closest('[data-exercise-menu-root]')) {
+                setExerciseMenuOpenIdx(null);
+            }
+        };
+        const handleEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setExerciseMenuOpenIdx(null);
+        };
+        document.addEventListener('mousedown', handleOutside);
+        window.addEventListener('keydown', handleEsc);
+        return () => {
+            document.removeEventListener('mousedown', handleOutside);
+            window.removeEventListener('keydown', handleEsc);
+        };
+    }, [exerciseMenuOpenIdx]);
 
     // Simple Explanation Modal
     const [explanationModal, setExplanationModal] = useState<{ open: boolean, title: string, text?: string, content?: React.ReactNode }>({
@@ -579,7 +625,7 @@ const WorkoutExecution: React.FC = () => {
                     group_id,
                     group_position,
                     exercise: exercises(
-                        id, name, video_url, description, exercise_type
+                        id, name, video_url, description, exercise_type, muscle_group, muscle_weights
                     ),
                     sets: workout_sets(
                         id, set_order, type, weight_target, reps_target, rest_seconds, rpe_target,
@@ -613,6 +659,8 @@ const WorkoutExecution: React.FC = () => {
                 feedback: '',
                 group_id: item.group_id || null,
                 group_position: item.group_position || null,
+                muscle_group: item.exercise.muscle_group || null,
+                muscle_weights: normalizeMuscleWeights(item.exercise.muscle_weights || {}),
                 sets: (item.sets || [])
                     .sort((a: any, b: any) => a.set_order - b.set_order)
                     .map((set: any) => ({
@@ -755,31 +803,7 @@ const WorkoutExecution: React.FC = () => {
                         // Merge saved set completion/data with fresh exercise info
                         const merged = mappedExercises.map(ex => {
                             const savedEx = data.exercises.find((sEx: any) => sEx.workout_item_id === ex.workout_item_id);
-                            if (savedEx) {
-                                return {
-                                    ...ex,
-                                    feedback: savedEx.feedback || '',
-                                    sets: ex.sets.map((set: any, idx: number) => {
-                                        const savedSet = savedEx.sets[idx];
-                                        return savedSet ? {
-                                            ...set,
-                                            weight: savedSet.weight,
-                                            reps: savedSet.reps,
-                                            rpe: savedSet.rpe,
-                                            reviewFields: savedSet.reviewFields,
-                                            completed: savedSet.completed,
-                                            completed_at: savedSet.completed_at || undefined,
-                                            time_completed: savedSet.time_completed || '',
-                                            distance_completed: savedSet.distance_completed || '',
-                                            speed_actual: savedSet.speed_actual || '',
-                                            hiit_cycles_completed: savedSet.hiit_cycles_completed || '',
-                                            drops: savedSet.drops || set.drops,
-                                            sub_sets_records: savedSet.sub_sets_records || set.sub_sets_records
-                                        } : set;
-                                    })
-                                };
-                            }
-                            return ex;
+                            return savedEx ? mergeActiveWorkoutExercise(ex, savedEx) : ex;
                         });
                         setExercises(merged);
                         if (data.exerciseGroups) setExerciseGroups(data.exerciseGroups);
@@ -830,17 +854,7 @@ const WorkoutExecution: React.FC = () => {
                             setStartTime(new Date(data.startTime));
                             finalExercises = finalExercises.map((ex: any) => {
                                 const savedEx = data.exercises.find((sEx: any) => sEx.workout_item_id === ex.workout_item_id);
-                                if (savedEx) {
-                                    return {
-                                        ...ex,
-                                        feedback: savedEx.feedback || '',
-                                        sets: ex.sets.map((set: any, idx: number) => {
-                                            const savedSet = savedEx.sets[idx];
-                                            return savedSet ? { ...set, ...savedSet } : set;
-                                        })
-                                    };
-                                }
-                                return ex;
+                                return savedEx ? mergeActiveWorkoutExercise(ex, savedEx) : ex;
                             });
                             if (data.workoutSeconds !== undefined) setWorkoutSeconds(data.workoutSeconds);
                             if (data.isWorkoutPaused !== undefined) setIsWorkoutPaused(data.isWorkoutPaused);
@@ -1370,6 +1384,160 @@ const WorkoutExecution: React.FC = () => {
         return `${m}:${s}`;
     };
 
+    const loadExerciseCatalog = async () => {
+        if (isDemo) {
+            setExerciseCatalog(STUDENT_DEMO_SUBSTITUTE_CATALOG);
+            setCatalogFromCache(false);
+            return;
+        }
+        if (exerciseCatalog.length > 0) return;
+
+        setLoadingCatalog(true);
+        try {
+            const { data, error } = await supabase
+                .from('exercises')
+                .select('id, name, muscle_group, exercise_type, muscle_weights, video_url, description')
+                .eq('is_archived', false)
+                .order('name');
+
+            if (error) throw error;
+            const rows = (data || []) as SubstitutableExercise[];
+            setExerciseCatalog(rows);
+            setCatalogFromCache(false);
+            cacheExerciseCatalog(rows);
+        } catch (err) {
+            const cached = getCachedExerciseCatalog();
+            if (cached?.data && cached.data.length > 0) {
+                setExerciseCatalog(cached.data);
+                setCatalogFromCache(true);
+            } else {
+                toast.error('Não foi possível carregar a lista de exercícios similares.');
+            }
+        } finally {
+            setLoadingCatalog(false);
+        }
+    };
+
+    const fetchPrevLogsForExercise = async (exIndex: number, exerciseId: string, exerciseType: string) => {
+        if (isDemo || !user?.id) return;
+        try {
+            const { data: recentLogs, error } = await supabase
+                .from('workout_logs')
+                .select(`
+                    id,
+                    finished_at,
+                    set_logs!inner (
+                        exercise_id,
+                        weight_kg,
+                        reps_completed,
+                        rpe_actual,
+                        time_completed,
+                        distance_completed,
+                        speed_actual,
+                        hiit_cycles_completed
+                    )
+                `)
+                .eq('student_id', user.id)
+                .eq('set_logs.exercise_id', exerciseId)
+                .order('finished_at', { ascending: false })
+                .limit(5);
+
+            if (error || !recentLogs || recentLogs.length === 0) return;
+
+            let latestSets: any[] = [];
+            for (const wl of recentLogs) {
+                const setsForEx = (wl.set_logs as any[])?.filter((s: any) => s.exercise_id === exerciseId);
+                if (setsForEx && setsForEx.length > 0) {
+                    latestSets = setsForEx;
+                    break;
+                }
+            }
+            if (latestSets.length === 0) return;
+
+            setExercises((prev) => {
+                const target = prev[exIndex];
+                if (!target || target.id !== exerciseId) return prev;
+                const updated = [...prev];
+                updated[exIndex] = {
+                    ...target,
+                    sets: target.sets.map((set, idx) => {
+                        const hist = latestSets[idx];
+                        if (!hist) return set;
+                        let prevLabel = '-';
+                        if (exerciseType === 'cardio') {
+                            if (hist.hiit_cycles_completed) {
+                                prevLabel = `HIIT: ${hist.hiit_cycles_completed}c em ${formatWorkoutDuration(hist.time_completed || 0)}`;
+                            } else {
+                                const dist = hist.distance_completed !== null && hist.distance_completed !== undefined ? `${hist.distance_completed}km` : '';
+                                const speed = hist.speed_actual ? `@${hist.speed_actual}km/h` : '';
+                                const time = hist.time_completed ? ` em ${formatWorkoutDuration(hist.time_completed)}` : '';
+                                prevLabel = `${dist} ${speed}${time}`.trim() || '-';
+                            }
+                        } else if (exerciseType === 'time') {
+                            const weight = hist.weight_kg ? ` c/ ${hist.weight_kg}kg` : '';
+                            prevLabel = `${formatWorkoutDuration(hist.time_completed || 0)}${weight}`;
+                        } else {
+                            prevLabel = `${hist.weight_kg}kg x ${hist.reps_completed}${hist.rpe_actual ? ' @' + hist.rpe_actual : ''} `;
+                        }
+                        return { ...set, prev_log: prevLabel };
+                    })
+                };
+                saveToLocalStorage(updated);
+                return updated;
+            });
+        } catch {
+            // Silencioso quando offline ou sem histórico anterior
+        }
+    };
+
+    const openSubstituteModal = (exIndex: number) => {
+        setExerciseMenuOpenIdx(null);
+        setRevertConfirmIdx(null);
+        setSubstituteModal({ open: true, exIndex });
+        void loadExerciseCatalog();
+    };
+
+    const handleSubstituteExercise = (exIndex: number, replacement: SubstitutableExercise, reason: string | null) => {
+        const target = exercises[exIndex];
+        if (!target) return;
+
+        const updatedExercise = applyExerciseSubstitutionToItem(target, replacement, reason);
+        const newExercises = exercises.map((ex, idx) => (idx === exIndex ? updatedExercise : ex));
+        setExercises(newExercises);
+        saveToLocalStorage(newExercises);
+        setSubstituteModal({ open: false, exIndex: null });
+        setRevertConfirmIdx(null);
+
+        if (updatedExercise.substituted_from) {
+            toast.success(`Exercício alterado para ${replacement.name}`);
+        } else {
+            toast.success(`Exercício original restaurado: ${updatedExercise.name}`);
+        }
+
+        void fetchPrevLogsForExercise(exIndex, updatedExercise.id, updatedExercise.exercise_type || 'reps');
+    };
+
+    const handleRevertSubstitution = (exIndex: number, force = false) => {
+        const target = exercises[exIndex];
+        if (!target || !target.substituted_from) return;
+
+        const hasCompletedSets = target.sets.some((s) => s.completed);
+        if (hasCompletedSets && !force) {
+            setExerciseMenuOpenIdx(null);
+            setRevertConfirmIdx(exIndex);
+            return;
+        }
+
+        const restored = revertExerciseSubstitution(target);
+        const newExercises = exercises.map((ex, idx) => (idx === exIndex ? restored : ex));
+        setExercises(newExercises);
+        saveToLocalStorage(newExercises);
+        setExerciseMenuOpenIdx(null);
+        setRevertConfirmIdx(null);
+        toast.success(`Exercício original restaurado: ${restored.name}`);
+        void fetchPrevLogsForExercise(exIndex, restored.id, restored.exercise_type || 'reps');
+    };
+
     const handleFinishWorkout = async () => {
         if (!exercises.some(exercise => exercise.sets.some(set => set.completed))) {
             toast.error('Complete pelo menos 1 série para salvar.');
@@ -1560,6 +1728,23 @@ const WorkoutExecution: React.FC = () => {
                 if (feedbackError) throw feedbackError;
             }
 
+            // 4. Save Exercise Substitutions
+            const substitutionsToInsert = extractExerciseSubstitutions(exercises).map(sub => ({
+                workout_log_id: logData.id,
+                workout_item_id: sub.workout_item_id ?? null,
+                original_exercise_id: sub.original_exercise_id,
+                substitute_exercise_id: sub.substitute_exercise_id,
+                reason: sub.reason ?? null
+            }));
+
+            if (substitutionsToInsert.length > 0) {
+                const { error: subError } = await (supabase
+                    .from('workout_exercise_substitutions') as any)
+                    .insert(substitutionsToInsert);
+
+                if (subError) throw subError;
+            }
+
             if (toastId) toast.dismiss(toastId);
             toast.success('Treino finalizado! Mandou bem!');
             notifyNetworkSuccess();
@@ -1696,6 +1881,8 @@ const WorkoutExecution: React.FC = () => {
                         feedback_text: ex.feedback!.trim()
                     }));
 
+                const substitutionsToQueue = extractExerciseSubstitutions(exercises);
+
                 const offlinePayload: OfflineWorkoutPayload = {
                     workoutLog: {
                         student_id: user!.id,
@@ -1706,7 +1893,8 @@ const WorkoutExecution: React.FC = () => {
                         feedback_notes: workoutComment
                     },
                     setLogs: setsToQueue,
-                    exerciseFeedbacks: feedbacksToQueue
+                    exerciseFeedbacks: feedbacksToQueue,
+                    exerciseSubstitutions: substitutionsToQueue
                 };
 
                 const offlineRes = saveOfflineWorkout(offlinePayload);
@@ -2011,9 +2199,9 @@ const WorkoutExecution: React.FC = () => {
                     : 'opacity-100'
                     }`}
             >
-                <div className={`bg-white dark:bg-slate-800 rounded-xl sm:rounded-[2.5rem] shadow-soft border transition-all duration-500 overflow-hidden ${shouldFocus && isFocused ? 'border-primary/30 ring-4 ring-primary/5 shadow-focus-glow' : inGroup ? 'border-indigo-100 dark:border-indigo-900/50' : 'border-slate-100 dark:border-slate-700'}`}>
+                <div className={`bg-white dark:bg-slate-800 rounded-xl sm:rounded-[2.5rem] shadow-soft border transition-all duration-500 overflow-visible ${shouldFocus && isFocused ? 'border-primary/30 ring-4 ring-primary/5 shadow-focus-glow' : inGroup ? 'border-indigo-100 dark:border-indigo-900/50' : 'border-slate-100 dark:border-slate-700'}`}>
                     {/* Exercise Header */}
-                    <div data-tutorial-target={exIndex === 0 ? '2' : undefined} className="p-4 border-b border-slate-100 dark:border-slate-700">
+                    <div data-tutorial-target={exIndex === 0 ? '2' : undefined} className="p-4 border-b border-slate-100 dark:border-slate-700 rounded-t-xl sm:rounded-t-[2.5rem]">
                         <div className="flex items-start justify-between mb-3 px-1">
                             <div className="flex items-center gap-3 flex-1 min-w-0">
                                 {/* Thumbnail Area */}
@@ -2087,7 +2275,97 @@ const WorkoutExecution: React.FC = () => {
                                     </p>
                                 </button>
                             </div>
+
+                            {/* Menu de Três Pontinhos (Alterar / Restaurar exercício) */}
+                            <div className="relative shrink-0 ml-1" data-exercise-menu-root>
+                                <button
+                                    type="button"
+                                    onClick={() => setExerciseMenuOpenIdx(exerciseMenuOpenIdx === exIndex ? null : exIndex)}
+                                    aria-label={`Opções do exercício ${exercise.name}`}
+                                    aria-haspopup="menu"
+                                    aria-expanded={exerciseMenuOpenIdx === exIndex}
+                                    data-testid={`exercise-options-${exIndex}`}
+                                    className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors flex items-center justify-center cursor-pointer"
+                                >
+                                    <span className="material-symbols-rounded text-xl" aria-hidden="true">more_vert</span>
+                                </button>
+
+                                {exerciseMenuOpenIdx === exIndex && (
+                                    <div
+                                        role="menu"
+                                        aria-label={`Ações para ${exercise.name}`}
+                                        className="absolute right-0 top-12 z-40 w-56 bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-700 p-1.5 animate-fade-in"
+                                    >
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => openSubstituteModal(exIndex)}
+                                            className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-100 hover:bg-sky-50 dark:hover:bg-sky-900/30 hover:text-sky-700 dark:hover:text-sky-300 transition-colors flex items-center gap-2.5 cursor-pointer"
+                                        >
+                                            <span className="material-symbols-rounded text-lg text-sky-500" aria-hidden="true">swap_horiz</span>
+                                            <span>Alterar exercício</span>
+                                        </button>
+
+                                        {exercise.substituted_from && (
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => handleRevertSubstitution(exIndex)}
+                                                className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors flex items-center gap-2.5 cursor-pointer"
+                                            >
+                                                <span className="material-symbols-rounded text-lg text-slate-500 dark:text-slate-400" aria-hidden="true">undo</span>
+                                                <span>Restaurar original</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
                         </div>
+
+                        {exercise.substituted_from && (
+                            <div className="mx-1 mb-2.5 px-3 py-1.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800/40 flex items-center justify-between gap-2 text-[11px] text-indigo-800 dark:text-indigo-200">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="material-symbols-rounded text-sm text-indigo-500 shrink-0" aria-hidden="true">swap_horiz</span>
+                                    <span className="truncate font-semibold">
+                                        Substituído · era <strong>{exercise.substituted_from.name}</strong>
+                                        {getSubstitutionReasonLabel(exercise.substitution_reason)
+                                            ? ` (${getSubstitutionReasonLabel(exercise.substitution_reason)})`
+                                            : ''}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => handleRevertSubstitution(exIndex)}
+                                    className="text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-300 hover:underline shrink-0 cursor-pointer py-1 px-1.5"
+                                >
+                                    Desfazer
+                                </button>
+                            </div>
+                        )}
+
+                        {revertConfirmIdx === exIndex && exercise.substituted_from && (
+                            <div className="mx-1 mb-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/80 dark:border-amber-700/60 text-xs animate-fade-in">
+                                <p className="font-bold text-amber-950 dark:text-amber-100 leading-relaxed">
+                                    Você já marcou séries neste exercício. Restaurar para <strong>{exercise.substituted_from.name}</strong> vai limpar as séries marcadas.
+                                </p>
+                                <div className="flex items-center gap-2 mt-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRevertSubstitution(exIndex, true)}
+                                        className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                                    >
+                                        Restaurar original
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setRevertConfirmIdx(null)}
+                                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold cursor-pointer"
+                                    >
+                                        Cancelar
+                                    </button>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Accordion: Instruções / Descrição do Exercício */}
                         {expandedDescIds[exercise.id] && (
@@ -2689,7 +2967,7 @@ const WorkoutExecution: React.FC = () => {
                     </div>
 
                     {/* Exercise Feedback */}
-                    <div data-tutorial-target={exIndex === 0 ? '6' : undefined} className="p-3 sm:p-4 bg-slate-50/50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-700/50 transition-colors">
+                    <div data-tutorial-target={exIndex === 0 ? '6' : undefined} className="p-3 sm:p-4 bg-slate-50/50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-700/50 transition-colors rounded-b-xl sm:rounded-b-[2.5rem]">
                         <label htmlFor={`feedback-${exercise.id}`} className="flex items-center gap-1.5 mb-2 px-1 text-slate-500 dark:text-slate-400 cursor-pointer">
                             <span className="material-symbols-rounded text-base" aria-hidden="true">chat_bubble</span>
                             <span className="text-[10px] font-extrabold uppercase tracking-widest">Feedback do Exercício</span>
@@ -3066,6 +3344,37 @@ const WorkoutExecution: React.FC = () => {
                     initialItemId={methodGuideModal.initialItemId || undefined}
                     initialLayer={methodGuideModal.initialLayer || 'all'}
                     isStudent={true}
+                />
+
+                <SubstituteExerciseModal
+                    isOpen={substituteModal.open}
+                    onClose={() => setSubstituteModal({ open: false, exIndex: null })}
+                    sourceExercise={
+                        substituteModal.exIndex !== null && exercises[substituteModal.exIndex]
+                            ? {
+                                id: exercises[substituteModal.exIndex].id,
+                                name: exercises[substituteModal.exIndex].name,
+                                muscle_group: exercises[substituteModal.exIndex].muscle_group,
+                                exercise_type: exercises[substituteModal.exIndex].exercise_type,
+                                muscle_weights: exercises[substituteModal.exIndex].muscle_weights,
+                                video_url: exercises[substituteModal.exIndex].video_url,
+                                description: exercises[substituteModal.exIndex].description,
+                                hasCompletedSets: exercises[substituteModal.exIndex].sets.some((s) => s.completed),
+                                substitutedFromName: exercises[substituteModal.exIndex].substituted_from?.name || null
+                            }
+                            : null
+                    }
+                    catalog={exerciseCatalog}
+                    loadingCatalog={loadingCatalog}
+                    isFromCache={catalogFromCache}
+                    excludeExerciseIds={exercises
+                        .filter((_, idx) => idx !== substituteModal.exIndex)
+                        .map((ex) => ex.id)}
+                    onSelectSubstitute={(replacement, reason) => {
+                        if (substituteModal.exIndex !== null) {
+                            handleSubstituteExercise(substituteModal.exIndex, replacement, reason);
+                        }
+                    }}
                 />
 
                 {/* Cardio/Time Active Timer Modal */}

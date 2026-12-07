@@ -11,6 +11,7 @@ export const CACHE_TTL_MS = 8 * 24 * 60 * 60 * 1000; // 8 dias em milissegundos
 const PREFIX_DASHBOARD = 'fc_cache_dashboard_';
 const PREFIX_SELECTION = 'fc_cache_selection_';
 const PREFIX_WORKOUT = 'fc_cache_workout_';
+const KEY_EXERCISE_CATALOG = 'fc_cache_exercise_catalog_v1';
 
 interface CacheWrapper<T> {
     data: T;
@@ -112,6 +113,27 @@ export function getCachedWorkoutExecution(workoutId: string) {
     return getCacheItem<CachedWorkoutData>(PREFIX_WORKOUT + workoutId);
 }
 
+// ─── 4. Exercise Catalog Cache ────────────────────────────────────────
+
+export interface CachedCatalogExercise {
+    id: string;
+    name: string;
+    muscle_group?: string | null;
+    exercise_type?: string | null;
+    muscle_weights?: Record<string, number> | null;
+    video_url?: string | null;
+    description?: string | null;
+}
+
+export function cacheExerciseCatalog(exercises: CachedCatalogExercise[]): void {
+    if (!Array.isArray(exercises) || exercises.length === 0) return;
+    setCacheItem(KEY_EXERCISE_CATALOG, exercises);
+}
+
+export function getCachedExerciseCatalog() {
+    return getCacheItem<CachedCatalogExercise[]>(KEY_EXERCISE_CATALOG);
+}
+
 // ─── Limpeza de Cache ────────────────────────────────────────────────
 
 export function clearStudentCache(userId?: string): void {
@@ -124,7 +146,8 @@ export function clearStudentCache(userId?: string): void {
                 if (
                     k.startsWith(PREFIX_DASHBOARD) ||
                     k.startsWith(PREFIX_SELECTION) ||
-                    k.startsWith(PREFIX_WORKOUT)
+                    k.startsWith(PREFIX_WORKOUT) ||
+                    k === KEY_EXERCISE_CATALOG
                 ) {
                     localStorage.removeItem(k);
                 }

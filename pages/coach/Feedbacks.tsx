@@ -4,7 +4,8 @@ import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../contexts/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { compareSessions, SessionComparisonResult } from '../../utils/sessionComparison';
+import { compareSessions, getBestSet, SessionComparisonResult } from '../../utils/sessionComparison';
+import { getSubstitutionReasonLabel } from '../../utils/exerciseSubstitution';
 import StudentFilterCombobox from '../../components/coach/StudentFilterCombobox';
 import {
     normalizeStudentsList,
@@ -22,6 +23,31 @@ const formatTime = (seconds: number | string | null | undefined) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
+};
+
+const formatSubstitutionLoadSummary = (setsForExercise: any[]) => {
+    if (!setsForExercise || setsForExercise.length === 0) return null;
+    const rawType = setsForExercise[0]?.exercise?.exercise_type?.toLowerCase();
+    const exType = rawType === 'cardio' ? 'cardio' : rawType === 'time' ? 'time' : 'weight';
+    const best = getBestSet(setsForExercise, exType);
+    if (!best) return null;
+
+    if (exType === 'cardio') {
+        if (best.hiit_cycles_completed) {
+            return `HIIT ${best.hiit_cycles_completed}c em ${formatTime(best.time_completed)}`;
+        }
+        const dist = best.distance_completed !== null && best.distance_completed !== undefined ? `${best.distance_completed}km` : '';
+        const time = best.time_completed ? formatTime(best.time_completed) : '';
+        return [dist, time].filter(Boolean).join(' · ') || null;
+    }
+
+    if (exType === 'time') {
+        const w = best.weight_kg ? ` c/ ${best.weight_kg}kg` : '';
+        return `${formatTime(best.time_completed)}${w}`;
+    }
+
+    const rpe = best.rpe_actual ? ` @${best.rpe_actual}` : '';
+    return `${best.weight_kg ?? 0}kg x ${best.reps_completed ?? 0}${rpe}`;
 };
 
 type FeedbackFilter = 'unread' | 'all';
@@ -261,6 +287,15 @@ const Feedbacks: React.FC = () => {
                             feedback_text,
                             sentiment,
                             created_at
+                        ),
+                        workout_exercise_substitutions (
+                            id,
+                            workout_item_id,
+                            original_exercise_id,
+                            substitute_exercise_id,
+                            reason,
+                            original_exercise:exercises!workout_exercise_substitutions_original_exercise_id_fkey (id, name),
+                            substitute_exercise:exercises!workout_exercise_substitutions_substitute_exercise_id_fkey (id, name)
                         )
                     `);
 
@@ -588,6 +623,12 @@ const Feedbacks: React.FC = () => {
                             const hasExerciseFeedbacks = Boolean(
                                 log.exercise_feedback_logs && log.exercise_feedback_logs.length > 0
                             );
+                            const substitutions = (log.workout_exercise_substitutions || []).map((sub: any) => ({
+                                ...sub,
+                                original_exercise: Array.isArray(sub.original_exercise) ? sub.original_exercise[0] : sub.original_exercise,
+                                substitute_exercise: Array.isArray(sub.substitute_exercise) ? sub.substitute_exercise[0] : sub.substitute_exercise,
+                            }));
+                            const hasSubstitutions = substitutions.length > 0;
                             const hasWrittenFeedback = hasNotes || hasExerciseFeedbacks;
                             const totalComments =
                                 (hasNotes ? 1 : 0) + (log.exercise_feedback_logs?.length || 0);
@@ -649,6 +690,16 @@ const Feedbacks: React.FC = () => {
 
                                             {/* Badges de destaque do card */}
                                             <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                                {/* Destaque de substituição de exercício */}
+                                                {hasSubstitutions && (
+                                                    <span className="px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/30 text-[11px] font-black flex items-center gap-1">
+                                                        <span className="material-symbols-rounded text-sm" aria-hidden="true">
+                                                            swap_horiz
+                                                        </span>
+                                                        {substitutions.length} {substitutions.length === 1 ? 'troca' : 'trocas'}
+                                                    </span>
+                                                )}
+
                                                 {/* Destaque de feedback escrito (Regra R9) */}
                                                 {hasWrittenFeedback && (
                                                     <span className="px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200/60 dark:border-amber-500/20 text-[11px] font-black flex items-center gap-1">
@@ -706,6 +757,53 @@ const Feedbacks: React.FC = () => {
                                             {log.feedback_notes && (
                                                 <div className="bg-amber-50/40 dark:bg-amber-500/10 p-3 rounded-2xl border border-amber-200/50 dark:border-amber-500/20 text-sm text-slate-700 dark:text-slate-200 italic mb-3">
                                                     "{log.feedback_notes}"
+                                                </div>
+                                            )}
+
+                                            {/* Prévia de substituições no card fechado */}
+                                            {!isExpanded && hasSubstitutions && (
+                                                <div className="space-y-1.5 mt-2">
+                                                    {substitutions.slice(0, 2).map((sub: any) => {
+                                                        const setsForSub = (log.set_logs || []).filter(
+                                                            (s: any) => s.exercise_id === sub.substitute_exercise_id
+                                                        );
+                                                        const originalName = sub.original_exercise?.name || 'Exercício original';
+                                                        const substituteName =
+                                                            sub.substitute_exercise?.name ||
+                                                            setsForSub[0]?.exercise?.name ||
+                                                            'Exercício substituto';
+                                                        const bestSummary = formatSubstitutionLoadSummary(setsForSub);
+                                                        const reasonLabel = getSubstitutionReasonLabel(sub.reason);
+
+                                                        return (
+                                                            <div
+                                                                key={sub.id}
+                                                                className="text-xs bg-indigo-50/70 dark:bg-indigo-950/30 px-3 py-1.5 rounded-xl border border-indigo-200/60 dark:border-indigo-800/40 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-700 dark:text-slate-200"
+                                                            >
+                                                                <span className="inline-flex items-center gap-1 font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
+                                                                    <span className="material-symbols-rounded text-sm" aria-hidden="true">
+                                                                        swap_horiz
+                                                                    </span>
+                                                                    {originalName} → {substituteName}
+                                                                </span>
+                                                                {bestSummary && (
+                                                                    <span className="font-black text-slate-800 dark:text-white tabular-nums">
+                                                                        · {bestSummary}
+                                                                    </span>
+                                                                )}
+                                                                {reasonLabel && (
+                                                                    <span className="text-[11px] text-indigo-600/90 dark:text-indigo-300/90">
+                                                                        ({reasonLabel})
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                    {substitutions.length > 2 && (
+                                                        <span className="text-[10px] font-bold text-slate-400 pl-1">
+                                                            +{substitutions.length - 2} outra troca...
+                                                        </span>
+                                                    )}
                                                 </div>
                                             )}
 
@@ -875,6 +973,11 @@ const Feedbacks: React.FC = () => {
                                                         const exerciseFeedback = log.exercise_feedback_logs?.find(
                                                             (f: any) => f.exercise_id === group.exerciseId
                                                         );
+                                                        const substitution = substitutions.find(
+                                                            (s: any) => s.substitute_exercise_id === group.exerciseId
+                                                        );
+                                                        const subOriginalName = substitution?.original_exercise?.name || 'Exercício original';
+                                                        const subReasonLabel = getSubstitutionReasonLabel(substitution?.reason);
 
                                                         return (
                                                             <div
@@ -882,20 +985,35 @@ const Feedbacks: React.FC = () => {
                                                                 className="border-b border-slate-200/60 dark:border-slate-800 pb-3 last:border-none"
                                                             >
                                                                 <div className="flex items-center justify-between gap-2 mb-2">
-                                                                    <h5 className="text-[11px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                                                                        {group.name}
-                                                                    </h5>
+                                                                    <div className="min-w-0">
+                                                                        <h5 className="text-[11px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                                                                            {group.name}
+                                                                        </h5>
+                                                                        {substitution && (
+                                                                            <p className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/50 text-[11px] font-bold">
+                                                                                <span className="material-symbols-rounded text-sm" aria-hidden="true">
+                                                                                    swap_horiz
+                                                                                </span>
+                                                                                <span>
+                                                                                    Substituiu: {subOriginalName}
+                                                                                    {subReasonLabel ? ` · ${subReasonLabel}` : ''}
+                                                                                </span>
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
 
                                                                     {/* Delta de Desempenho da Melhor Série */}
                                                                     {delta && !comparison?.isFirstTime && (
                                                                         <span
-                                                                            className={`text-[10px] font-black px-2 py-0.5 rounded-lg flex items-center gap-1 ${
+                                                                            className={`text-[10px] font-black px-2 py-0.5 rounded-lg flex items-center gap-1 shrink-0 ${
                                                                                 delta.status === 'increase'
                                                                                     ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
                                                                                     : delta.status === 'decrease'
                                                                                     ? 'bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400'
                                                                                     : delta.status === 'new'
-                                                                                    ? 'bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400'
+                                                                                    ? substitution
+                                                                                        ? 'bg-indigo-100 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                                                                                        : 'bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400'
                                                                                     : 'bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-400'
                                                                             }`}
                                                                         >
@@ -903,6 +1021,8 @@ const Feedbacks: React.FC = () => {
                                                                                 ? `▲ ${delta.label}`
                                                                                 : delta.status === 'decrease'
                                                                                 ? `▼ ${delta.label}`
+                                                                                : delta.status === 'new' && substitution
+                                                                                ? 'Substituído'
                                                                                 : delta.label}
                                                                         </span>
                                                                     )}

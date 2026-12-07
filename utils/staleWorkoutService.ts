@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabaseClient';
 import { saveOfflineWorkout, OfflineWorkoutPayload } from './offlineSyncService';
 import { sanitizeSetType } from './specialSetTokens';
 import { removeActiveWorkout } from './activeWorkoutStorage';
+import { extractExerciseSubstitutions } from './exerciseSubstitution';
 
 // ─── Constantes configuráveis ───────────────────────────────────────
 export const AUTO_FINALIZE_THRESHOLD = 0.6;   // 60% das séries completadas
@@ -42,6 +43,11 @@ interface SavedExercise {
     name: string;
     feedback?: string;
     group_id?: string | null;
+    substituted_from?: {
+        id: string;
+        name: string;
+    };
+    substitution_reason?: string | null;
     sets: SavedSet[];
 }
 
@@ -265,6 +271,22 @@ export async function autoFinalizeWorkout(
             if (feedbackError) throw feedbackError;
         }
 
+        // 3b. Inserir substituições de exercícios (se houver)
+        const substitutionsToInsert = extractExerciseSubstitutions(saved.exercises).map(sub => ({
+            workout_log_id: logData.id,
+            workout_item_id: sub.workout_item_id ?? null,
+            original_exercise_id: sub.original_exercise_id,
+            substitute_exercise_id: sub.substitute_exercise_id,
+            reason: sub.reason ?? null
+        }));
+
+        if (substitutionsToInsert.length > 0) {
+            const { error: subError } = await (supabase
+                .from('workout_exercise_substitutions') as any)
+                .insert(substitutionsToInsert);
+            if (subError) throw subError;
+        }
+
         // 4. Limpar armazenamento do treino ativo
         removeActiveWorkout(userId);
 
@@ -396,6 +418,8 @@ export async function autoFinalizeWorkout(
                     feedback_text: ex.feedback!.trim()
                 }));
 
+            const substitutionsToQueue = extractExerciseSubstitutions(saved.exercises);
+
             const offlinePayload: OfflineWorkoutPayload = {
                 workoutLog: {
                     student_id: userId,
@@ -406,7 +430,8 @@ export async function autoFinalizeWorkout(
                     feedback_notes: '⚡ Treino salvo automaticamente (Offline)'
                 },
                 setLogs: setsToQueue,
-                exerciseFeedbacks: feedbacksToQueue
+                exerciseFeedbacks: feedbacksToQueue,
+                exerciseSubstitutions: substitutionsToQueue
             };
 
             const offlineRes = saveOfflineWorkout(offlinePayload);

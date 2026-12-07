@@ -20,6 +20,8 @@ export function createStudentDemoExercises() {
     return [{
         id: 'tutorial-exercise', workout_item_id: 'tutorial-item',
         name: 'Supino reto com barra', exercise_type: 'reps' as const,
+        muscle_group: 'chest',
+        muscle_weights: { peitoral: 1, triceps: 0.5, ombro_anterior: 0.5 },
         video_url: '/exercises/supino-reto-com-barra.gif',
         description: '## Preparação\nApoie os pés no chão e mantenha o tronco estável.\n## Execução passo a passo\nDesça a barra com controle e empurre para cima, seguindo as orientações do coach.\n## Onde sentir\nPeitoral e tríceps.\n## Erros comuns\nEvite perder o apoio dos pés ou descer sem controle.',
         notes: 'Mantenha a descida controlada e peça ajuda para posicionar a barra, se necessário.',
@@ -31,3 +33,42 @@ export function createStudentDemoExercises() {
         ],
     }];
 }
+
+export const STUDENT_DEMO_SUBSTITUTE_CATALOG = [
+    {
+        id: 'tutorial-exercise',
+        name: 'Supino reto com barra',
+        muscle_group: 'chest',
+        exercise_type: 'reps' as const,
+        muscle_weights: { peitoral: 1, triceps: 0.5, ombro_anterior: 0.5 },
+        video_url: '/exercises/supino-reto-com-barra.gif',
+        description: 'Supino reto tradicional com barra.'
+    },
+    {
+        id: 'tutorial-sub-halteres',
+        name: 'Supino Reto - Halteres',
+        muscle_group: 'chest',
+        exercise_type: 'reps' as const,
+        muscle_weights: { peitoral: 1, triceps: 0.5, ombro_anterior: 0.5 },
+        video_url: '/exercises/supino-reto-com-barra.gif',
+        description: '## Preparação\nDeite-se no banco plano com os halteres alinhados ao peito.\n## Execução passo a passo\nEmpurre os halteres para cima mantendo os ombros encaixados.\n## Onde sentir\nPeitoral, tríceps e ombro anterior.'
+    },
+    {
+        id: 'tutorial-sub-maquina',
+        name: 'Supino Reto na Máquina Sentado - Chest Press',
+        muscle_group: 'chest',
+        exercise_type: 'reps' as const,
+        muscle_weights: { peitoral: 1, triceps: 0.5, ombro_anterior: 0.5 },
+        video_url: '',
+        description: '## Preparação\nAjuste o banco na altura do meio do peitoral.\n## Execução passo a passo\nEmpurre as manoplas até estender quase totalmente os cotovelos.'
+    },
+    {
+        id: 'tutorial-sub-smith',
+        name: 'Supino - Smith',
+        muscle_group: 'chest',
+        exercise_type: 'reps' as const,
+        muscle_weights: { peitoral: 1, triceps: 0.5, ombro_anterior: 0.5 },
+        video_url: '',
+        description: 'Supino guiado na máquina Smith.'
+    }
+];

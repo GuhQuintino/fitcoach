@@ -585,6 +585,35 @@ export interface Database {
                     created_at?: string
                 }
             },
+            workout_exercise_substitutions: {
+                Row: {
+                    id: string
+                    workout_log_id: string
+                    workout_item_id: string | null
+                    original_exercise_id: string
+                    substitute_exercise_id: string
+                    reason: string | null
+                    created_at: string
+                }
+                Insert: {
+                    id?: string
+                    workout_log_id: string
+                    workout_item_id?: string | null
+                    original_exercise_id: string
+                    substitute_exercise_id: string
+                    reason?: string | null
+                    created_at?: string
+                }
+                Update: {
+                    id?: string
+                    workout_log_id?: string
+                    workout_item_id?: string | null
+                    original_exercise_id?: string
+                    substitute_exercise_id?: string
+                    reason?: string | null
+                    created_at?: string
+                }
+            },
             exercise_feedback_logs: {
                 Row: {
                     id: string

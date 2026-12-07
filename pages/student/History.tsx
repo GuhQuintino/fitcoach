@@ -56,6 +56,13 @@ const History: React.FC = () => {
                     ),
                     exercise_feedback_logs (
                         *
+                    ),
+                    workout_exercise_substitutions (
+                        id,
+                        original_exercise_id,
+                        substitute_exercise_id,
+                        reason,
+                        original_exercise:exercises!workout_exercise_substitutions_original_exercise_id_fkey (id, name)
                     )
                 `)
                 .eq('student_id', user!.id)
@@ -520,69 +527,93 @@ const History: React.FC = () => {
                                             <div className="space-y-4">
                                                 {(() => {
                                                     const grouped = log.set_logs.reduce((acc: any, set: any) => {
-                                                        const key = set.exercise.name;
-                                                        if (!acc[key]) acc[key] = [];
-                                                        acc[key].push(set);
+                                                        const key = set.exercise_id || set.exercise?.name || 'unknown';
+                                                        if (!acc[key]) {
+                                                            acc[key] = {
+                                                                exerciseId: set.exercise_id,
+                                                                name: set.exercise?.name || 'Exercício',
+                                                                sets: []
+                                                            };
+                                                        }
+                                                        acc[key].sets.push(set);
                                                         return acc;
                                                     }, {});
 
-                                                    return Object.entries(grouped).map(([exerciseName, sets]: [string, any]) => (
-                                                        <div key={exerciseName}>
-                                                            <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest mb-2 px-1">{exerciseName}</h4>
-                                                            <div className="space-y-1">
-                                                                {sets.map((set: any, idx: number) => (
-                                                                    <div key={set.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/30 text-sm tabular-nums">
-                                                                        <div className="flex items-center gap-3">
-                                                                            <span className="w-5 h-5 rounded-md bg-white dark:bg-slate-700 flex items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-300">{idx + 1}</span>
-                                                                            {set.exercise?.exercise_type === 'cardio' ? (
-                                                                                <span className="font-bold text-slate-700 dark:text-slate-200">
-                                                                                    {set.hiit_cycles_completed ? (
-                                                                                        <span className="text-slate-600 dark:text-slate-300 font-normal">HIIT: {set.hiit_cycles_completed} ciclos em {formatTime(set.time_completed)}</span>
-                                                                                    ) : (
-                                                                                        <>
-                                                                                            {set.distance_completed !== null && set.distance_completed !== undefined ? `${set.distance_completed}km` : '-'} 
-                                                                                            <span className="text-slate-600 dark:text-slate-300 font-normal">
-                                                                                                {set.speed_actual ? ` a ${set.speed_actual}km/h` : ''}
-                                                                                                {set.time_completed ? ` em ${formatTime(set.time_completed)}` : ''}
-                                                                                            </span>
-                                                                                        </>
-                                                                                    )}
-                                                                                </span>
-                                                                            ) : set.exercise?.exercise_type === 'time' ? (
-                                                                                <span className="font-bold text-slate-700 dark:text-slate-200">
-                                                                                    {formatTime(set.time_completed)} 
-                                                                                    {set.weight_kg ? <span className="text-slate-600 dark:text-slate-300 font-normal"> com {set.weight_kg}kg</span> : ''}
-                                                                                </span>
-                                                                            ) : (
-                                                                                <span className="font-bold text-slate-700 dark:text-slate-200">
-                                                                                    {set.weight_kg}kg <span className="text-slate-600 dark:text-slate-300 font-normal">x {set.reps_completed}</span>
-                                                                                </span>
+                                                    return Object.values(grouped).map((group: any) => {
+                                                        const { exerciseId, name: exerciseName, sets } = group;
+                                                        const substitution = (log.workout_exercise_substitutions || []).find(
+                                                            (s: any) => s.substitute_exercise_id === exerciseId
+                                                        );
+                                                        const origEx = Array.isArray(substitution?.original_exercise)
+                                                            ? substitution.original_exercise[0]
+                                                            : substitution?.original_exercise;
+
+                                                        return (
+                                                            <div key={exerciseId || exerciseName}>
+                                                                <div className="mb-2 px-1">
+                                                                    <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest">{exerciseName}</h4>
+                                                                    {substitution && (
+                                                                        <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/50 text-[11px] font-bold">
+                                                                            <span className="material-symbols-rounded text-sm" aria-hidden="true">swap_horiz</span>
+                                                                            Substituiu: {origEx?.name || 'Exercício original'}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="space-y-1">
+                                                                    {sets.map((set: any, idx: number) => (
+                                                                        <div key={set.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/30 text-sm tabular-nums">
+                                                                            <div className="flex items-center gap-3">
+                                                                                <span className="w-5 h-5 rounded-md bg-white dark:bg-slate-700 flex items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-300">{idx + 1}</span>
+                                                                                {set.exercise?.exercise_type === 'cardio' ? (
+                                                                                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                                                                                        {set.hiit_cycles_completed ? (
+                                                                                            <span className="text-slate-600 dark:text-slate-300 font-normal">HIIT: {set.hiit_cycles_completed} ciclos em {formatTime(set.time_completed)}</span>
+                                                                                        ) : (
+                                                                                            <>
+                                                                                                {set.distance_completed !== null && set.distance_completed !== undefined ? `${set.distance_completed}km` : '-'} 
+                                                                                                <span className="text-slate-600 dark:text-slate-300 font-normal">
+                                                                                                    {set.speed_actual ? ` a ${set.speed_actual}km/h` : ''}
+                                                                                                    {set.time_completed ? ` em ${formatTime(set.time_completed)}` : ''}
+                                                                                                </span>
+                                                                                            </>
+                                                                                        )}
+                                                                                    </span>
+                                                                                ) : set.exercise?.exercise_type === 'time' ? (
+                                                                                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                                                                                        {formatTime(set.time_completed)} 
+                                                                                        {set.weight_kg ? <span className="text-slate-600 dark:text-slate-300 font-normal"> com {set.weight_kg}kg</span> : ''}
+                                                                                    </span>
+                                                                                ) : (
+                                                                                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                                                                                        {set.weight_kg}kg <span className="text-slate-600 dark:text-slate-300 font-normal">x {set.reps_completed}</span>
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                            {set.rpe_actual && (
+                                                                                <span className="text-[10px] font-black text-slate-600 dark:text-slate-300">@{set.rpe_actual}</span>
                                                                             )}
                                                                         </div>
-                                                                        {set.rpe_actual && (
-                                                                            <span className="text-[10px] font-black text-slate-600 dark:text-slate-300">@{set.rpe_actual}</span>
-                                                                        )}
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                            {/* Feedback individual do exercício */}
-                                                            {(() => {
-                                                                const feedback = log.exercise_feedback_logs?.find(
-                                                                    (f: any) => f.exercise_id === sets[0]?.exercise_id
-                                                                );
-                                                                if (!feedback) return null;
-                                                                return (
-                                                                    <div className="mt-2 p-3 rounded-xl bg-amber-50/50 dark:bg-amber-500/10 border border-amber-100/50 dark:border-amber-500/20 text-xs flex items-start gap-2">
-                                                                        <span className="material-symbols-rounded text-sm text-amber-500 mt-0.5" aria-hidden="true">comment</span>
-                                                                        <div className="flex-1">
-                                                                            <span className="font-bold text-amber-600 dark:text-amber-400 block mb-0.5">Feedback do Exercício:</span>
-                                                                            <p className="text-slate-600 dark:text-slate-300 italic">"{feedback.feedback_text}"</p>
+                                                                    ))}
+                                                                </div>
+                                                                {/* Feedback individual do exercício */}
+                                                                {(() => {
+                                                                    const feedback = log.exercise_feedback_logs?.find(
+                                                                        (f: any) => f.exercise_id === sets[0]?.exercise_id
+                                                                    );
+                                                                    if (!feedback) return null;
+                                                                    return (
+                                                                        <div className="mt-2 p-3 rounded-xl bg-amber-50/50 dark:bg-amber-500/10 border border-amber-100/50 dark:border-amber-500/20 text-xs flex items-start gap-2">
+                                                                            <span className="material-symbols-rounded text-sm text-amber-500 mt-0.5" aria-hidden="true">comment</span>
+                                                                            <div className="flex-1">
+                                                                                <span className="font-bold text-amber-600 dark:text-amber-400 block mb-0.5">Feedback do Exercício:</span>
+                                                                                <p className="text-slate-600 dark:text-slate-300 italic">"{feedback.feedback_text}"</p>
+                                                                            </div>
                                                                         </div>
-                                                                    </div>
-                                                                );
-                                                            })()}
-                                                        </div>
-                                                    ));
+                                                                    );
+                                                                })()}
+                                                            </div>
+                                                        );
+                                                    });
                                                 })()}
                                             </div>
                                         </div>
