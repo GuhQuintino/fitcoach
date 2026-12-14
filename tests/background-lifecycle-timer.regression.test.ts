@@ -3,7 +3,12 @@ import {
     scheduleServiceWorkerRestNotification,
     cancelServiceWorkerRestNotification,
     triggerImmediateRestNotification,
-    stopBackgroundTimerAudio
+    stopBackgroundTimerAudio,
+    unlockAndStartBackgroundTimerAudio,
+    playRestFinishedAlert,
+    isRestTimerSoundEnabled,
+    setRestTimerSoundEnabled,
+    __resetRestTimerAudioForTests
 } from '../utils/restTimerAudioAndNotification';
 import {
     probeInternetConnection,
@@ -72,19 +77,37 @@ describe('REGRESSION TEST: Background Lifecycle, Rest Timer & Offline Stability'
         });
     });
 
-    describe('2. Notificações Nativas via Service Worker (Compatibilidade Android & Background)', () => {
+    describe('2. Notificações Nativas via Service Worker & Zero Interferência de Áudio (Android & iOS)', () => {
         let mockPostMessage: any;
         let mockShowNotification: any;
         let mockGetNotifications: any;
         let mockNotificationClose: any;
+        let mockVibrate: any;
+        let mockAudioSession: { type: string };
+        let storageMap: Record<string, string>;
 
         beforeEach(() => {
+            __resetRestTimerAudioForTests();
+            storageMap = {};
             mockPostMessage = vi.fn();
             mockShowNotification = vi.fn().mockResolvedValue(undefined);
             mockNotificationClose = vi.fn();
+            mockVibrate = vi.fn();
+            mockAudioSession = { type: 'auto' };
             mockGetNotifications = vi.fn().mockResolvedValue([
                 { tag: 'fitcoach-rest-timer', close: mockNotificationClose }
             ]);
+
+            Object.defineProperty(globalThis, 'localStorage', {
+                value: {
+                    getItem: (key: string) => storageMap[key] ?? null,
+                    setItem: (key: string, val: string) => { storageMap[key] = String(val); },
+                    removeItem: (key: string) => { delete storageMap[key]; },
+                    clear: () => { storageMap = {}; }
+                },
+                configurable: true,
+                writable: true
+            });
 
             // Mock do ServiceWorkerRegistration e navigator
             const mockServiceWorker = {
@@ -99,7 +122,8 @@ describe('REGRESSION TEST: Background Lifecycle, Rest Timer & Offline Stability'
                 value: {
                     serviceWorker: mockServiceWorker,
                     onLine: true,
-                    vibrate: vi.fn()
+                    vibrate: mockVibrate,
+                    audioSession: mockAudioSession
                 },
                 configurable: true,
                 writable: true
@@ -119,10 +143,108 @@ describe('REGRESSION TEST: Background Lifecycle, Rest Timer & Offline Stability'
         });
 
         afterEach(() => {
+            __resetRestTimerAudioForTests();
+            delete (globalThis as any).Audio;
+            vi.useRealTimers();
             vi.restoreAllMocks();
         });
 
-        it('deve agendar notificação enviando SCHEDULE_REST_TIMER para o Service Worker com timestamp correto', async () => {
+        it('REGRESSÃO: padrão do cronômetro deve ser silencioso (zero interferência na música) e alternável via storage', () => {
+            expect(isRestTimerSoundEnabled()).toBe(false);
+            setRestTimerSoundEnabled(true);
+            expect(isRestTimerSoundEnabled()).toBe(true);
+            setRestTimerSoundEnabled(false);
+            expect(isRestTimerSoundEnabled()).toBe(false);
+        });
+
+        it('REGRESSÃO: iniciar descanso no modo silencioso padrão NUNCA deve tocar <audio> HTML5 nem abrir AudioContext', () => {
+            const mockAudioCtor = vi.fn();
+            const mockAudioCtxCtor = vi.fn();
+            (globalThis as any).Audio = mockAudioCtor;
+            (globalThis as any).window.AudioContext = mockAudioCtxCtor;
+
+            unlockAndStartBackgroundTimerAudio();
+
+            expect(mockAudioCtor).not.toHaveBeenCalled();
+            expect(mockAudioCtxCtor).not.toHaveBeenCalled();
+        });
+
+        it('REGRESSÃO: fim do descanso no modo silencioso padrão vibra sem inicializar áudio nem pausar música', async () => {
+            const mockAudioCtor = vi.fn();
+            const mockAudioCtxCtor = vi.fn();
+            (globalThis as any).Audio = mockAudioCtor;
+            (globalThis as any).window.AudioContext = mockAudioCtxCtor;
+
+            await playRestFinishedAlert();
+
+            expect(mockVibrate).toHaveBeenCalledWith([300, 120, 300, 120, 450]);
+            expect(mockAudioCtor).not.toHaveBeenCalled();
+            expect(mockAudioCtxCtor).not.toHaveBeenCalled();
+        });
+
+        it('REGRESSÃO: com som explicitamente ativado, usa audioSession ambient + Web Audio sem <audio> HTML5 e suspende AudioContext após o beep', async () => {
+            vi.useFakeTimers();
+            const mockAudioCtor = vi.fn();
+            const mockResume = vi.fn().mockImplementation(function (this: any) {
+                this.state = 'running';
+                return Promise.resolve();
+            });
+            const mockSuspend = vi.fn().mockImplementation(function (this: any) {
+                this.state = 'suspended';
+                return Promise.resolve();
+            });
+            const mockOscStart = vi.fn();
+            const mockOscStop = vi.fn();
+            const mockAudioCtxInstance: any = {
+                state: 'suspended',
+                currentTime: 0,
+                destination: {},
+                resume: mockResume,
+                suspend: mockSuspend,
+                createOscillator: vi.fn(() => ({
+                    connect: vi.fn(),
+                    frequency: { value: 0 },
+                    type: 'sine',
+                    start: mockOscStart,
+                    stop: mockOscStop
+                })),
+                createGain: vi.fn(() => ({
+                    connect: vi.fn(),
+                    gain: {
+                        setValueAtTime: vi.fn(),
+                        exponentialRampToValueAtTime: vi.fn()
+                    }
+                }))
+            };
+
+            (globalThis as any).Audio = mockAudioCtor;
+            (globalThis as any).window.AudioContext = vi.fn(function () {
+                return mockAudioCtxInstance;
+            });
+
+            setRestTimerSoundEnabled(true);
+            unlockAndStartBackgroundTimerAudio();
+            await Promise.resolve();
+
+            // Mesmo com som ligado, NUNCA instancia HTMLAudioElement em loop (keep-alive)
+            expect(mockAudioCtor).not.toHaveBeenCalled();
+            expect(mockAudioSession.type).toBe('ambient');
+            // Suspende imediatamente após unlock para não segurar foco de áudio durante o descanso
+            expect(mockSuspend).toHaveBeenCalled();
+
+            mockSuspend.mockClear();
+            await playRestFinishedAlert();
+
+            expect(mockAudioCtor).not.toHaveBeenCalled();
+            expect(mockOscStart).toHaveBeenCalledTimes(3);
+            expect(mockOscStop).toHaveBeenCalledTimes(3);
+
+            // Após ~650ms suspende o AudioContext para liberar foco de áudio
+            vi.advanceTimersByTime(700);
+            expect(mockSuspend).toHaveBeenCalled();
+        });
+
+        it('deve agendar notificação enviando SCHEDULE_REST_TIMER com silent: true por padrão e silent: false quando som estiver ligado', async () => {
             const endTime = Date.now() + 45000;
             await scheduleServiceWorkerRestNotification(endTime, 'Série 2 - Supino');
 
@@ -132,7 +254,17 @@ describe('REGRESSION TEST: Background Lifecycle, Rest Timer & Offline Stability'
                     endTime,
                     title: 'FitCoach Pro — Descanso Finalizado! 💪',
                     body: 'Série 2 - Supino concluído! Hora de iniciar a próxima série.',
-                    url: '/student/workout/test-id'
+                    url: '/student/workout/test-id',
+                    silent: true
+                })
+            );
+
+            setRestTimerSoundEnabled(true);
+            await scheduleServiceWorkerRestNotification(endTime, 'Série 3 - Supino');
+            expect(mockPostMessage).toHaveBeenLastCalledWith(
+                expect.objectContaining({
+                    type: 'SCHEDULE_REST_TIMER',
+                    silent: false
                 })
             );
         });
@@ -145,15 +277,28 @@ describe('REGRESSION TEST: Background Lifecycle, Rest Timer & Offline Stability'
             expect(mockNotificationClose).toHaveBeenCalled();
         });
 
-        it('deve disparar notificação imediata via ServiceWorkerRegistration.showNotification no Android sem erro de Illegal constructor', async () => {
+        it('deve disparar notificação imediata silenciosa (silent: true sem vibrate) por padrão e com vibrate quando som estiver ligado', async () => {
             await triggerImmediateRestNotification('Descanso');
 
+            const silentCallOptions = mockShowNotification.mock.calls[0][1];
             expect(mockShowNotification).toHaveBeenCalledWith(
                 'FitCoach Pro — Descanso Finalizado! 💪',
                 expect.objectContaining({
                     body: 'Descanso concluído! Hora da próxima série.',
                     tag: 'fitcoach-rest-timer',
                     renotify: true,
+                    silent: true
+                })
+            );
+            // W3C spec: silent: true não pode vir acompanhado de vibrate
+            expect(silentCallOptions).not.toHaveProperty('vibrate');
+
+            setRestTimerSoundEnabled(true);
+            await triggerImmediateRestNotification('Descanso');
+            expect(mockShowNotification).toHaveBeenLastCalledWith(
+                'FitCoach Pro — Descanso Finalizado! 💪',
+                expect.objectContaining({
+                    silent: false,
                     vibrate: [300, 120, 300, 120, 450]
                 })
             );

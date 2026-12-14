@@ -41,6 +41,9 @@ import {
     unlockAndStartBackgroundTimerAudio,
     stopBackgroundTimerAudio,
     playRestFinishedAlert,
+    playWorkoutTransitionBeep,
+    isRestTimerSoundEnabled,
+    setRestTimerSoundEnabled,
     scheduleServiceWorkerRestNotification,
     cancelServiceWorkerRestNotification,
     triggerImmediateRestNotification,
@@ -197,9 +200,14 @@ const WorkoutExecution: React.FC = () => {
     const [initialTime, setInitialTime] = useState(60);
     const [toastVisible, setToastVisible] = useState(false);
     const [restTimerLabel, setRestTimerLabel] = useState<string>('Descanso');
+    const [restTimerSoundEnabled, setRestTimerSoundEnabledState] = useState<boolean>(() => isRestTimerSoundEnabled());
+    const restTimerSoundEnabledRef = useRef<boolean>(restTimerSoundEnabled);
     const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
-    const audioContextRef = useRef<AudioContext | null>(null);
     const notificationSentRef = useRef(false);
+
+    useEffect(() => {
+        restTimerSoundEnabledRef.current = restTimerSoundEnabled;
+    }, [restTimerSoundEnabled]);
 
     // Mantém a tela acesa durante o treino, mas se o aluno bloquear no botão físico
     // e voltar depois, reativa o Wake Lock automaticamente.
@@ -219,68 +227,21 @@ const WorkoutExecution: React.FC = () => {
         };
     }, []);
 
-    // Sound beep + vibração quando timer termina
+    // Alerta de fim de descanso (vibração + som opcional)
     const playBeep = () => {
         if (isDemo) return;
-        playRestFinishedAlert();
+        playRestFinishedAlert(restTimerSoundEnabledRef.current);
     };
 
     const playTransitionBeep = (type: 'to_work' | 'to_rest' | 'finished') => {
         if (isDemo) return;
-        try {
-            if (!audioContextRef.current) {
-                audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-            }
-            const ctx = audioContextRef.current;
-            if (ctx.state === 'suspended') ctx.resume();
-
-            if (type === 'to_work') {
-                [0, 0.15].forEach(delay => {
-                    const osc = ctx.createOscillator();
-                    const gain = ctx.createGain();
-                    osc.connect(gain);
-                    gain.connect(ctx.destination);
-                    osc.frequency.value = 1000;
-                    osc.type = 'sine';
-                    gain.gain.setValueAtTime(0.8, ctx.currentTime + delay);
-                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + delay + 0.1);
-                    osc.start(ctx.currentTime + delay);
-                    osc.stop(ctx.currentTime + delay + 0.1);
-                });
-            } else if (type === 'to_rest') {
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.frequency.value = 600;
-                osc.type = 'sine';
-                gain.gain.setValueAtTime(0.8, ctx.currentTime);
-                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
-                osc.start(ctx.currentTime);
-                osc.stop(ctx.currentTime + 0.3);
-            } else if (type === 'finished') {
-                [0, 0.2, 0.4].forEach((delay, idx) => {
-                    const osc = ctx.createOscillator();
-                    const gain = ctx.createGain();
-                    osc.connect(gain);
-                    gain.connect(ctx.destination);
-                    osc.frequency.value = 600 + (idx * 200);
-                    osc.type = 'sine';
-                    gain.gain.setValueAtTime(0.8, ctx.currentTime + delay);
-                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + delay + 0.18);
-                    osc.start(ctx.currentTime + delay);
-                    osc.stop(ctx.currentTime + delay + 0.18);
-                });
-            }
-        } catch (e) {
-            console.error('Audio error:', e);
-        }
+        playWorkoutTransitionBeep(type, restTimerSoundEnabledRef.current);
     };
 
     // Notificação nativa via Service Worker (funciona no Android e em tela bloqueada)
     const sendRestNotification = () => {
         if (isDemo) return;
-        triggerImmediateRestNotification(restTimerLabel);
+        triggerImmediateRestNotification(restTimerLabel, restTimerSoundEnabledRef.current);
     };
 
     // HIIT Modal
@@ -1300,13 +1261,13 @@ const WorkoutExecution: React.FC = () => {
                 setTimeLeft(0);
                 if (!notificationSentRef.current) {
                     notificationSentRef.current = true;
-                    playRestFinishedAlert();
-                    // Se a aba estava visível, cancela o agendamento do SW e dispara a notificação;
-                    // se estava em background, o próprio SW já disparou ou disparará no timestamp exato.
+                    playRestFinishedAlert(restTimerSoundEnabledRef.current);
+                    // Se a aba estava visível, cancela o agendamento do SW;
+                    // se estava em background, dispara notificação imediata respeitando modo silencioso.
                     if (document.visibilityState === 'visible') {
                         cancelServiceWorkerRestNotification();
                     } else {
-                        triggerImmediateRestNotification(restTimerLabel);
+                        triggerImmediateRestNotification(restTimerLabel, restTimerSoundEnabledRef.current);
                     }
                 }
             } else {
@@ -1332,6 +1293,26 @@ const WorkoutExecution: React.FC = () => {
         };
     }, [timerActive, restEndTime, restTimerLabel]);
 
+    const toggleRestTimerSound = () => {
+        if (isDemo) return;
+        const next = !restTimerSoundEnabledRef.current;
+        restTimerSoundEnabledRef.current = next;
+        setRestTimerSoundEnabledState(next);
+        setRestTimerSoundEnabled(next);
+
+        if (next) {
+            unlockAndStartBackgroundTimerAudio(true);
+            toast('Som do descanso ativado', { icon: '🔊', duration: 2200 });
+        } else {
+            stopBackgroundTimerAudio();
+            toast('Descanso silencioso (não afeta sua música)', { icon: '🔇', duration: 2500 });
+        }
+
+        if (timerActiveRef.current && restEndTimeRef.current && restEndTimeRef.current > Date.now()) {
+            scheduleServiceWorkerRestNotification(restEndTimeRef.current, restTimerLabelRef.current, next);
+        }
+    };
+
     const startRestTimer = (duration: number, label: string = 'Descanso') => {
         if (isDemo) return;
         const end = Date.now() + (duration * 1000);
@@ -1343,10 +1324,10 @@ const WorkoutExecution: React.FC = () => {
         setToastVisible(true);
         notificationSentRef.current = false;
 
-        // Desbloqueia áudio no gesto do usuário e mantém canal keep-alive para tela bloqueada
-        unlockAndStartBackgroundTimerAudio();
-        // Agenda a notificação nativa no Service Worker para tocar na barra superior do Android
-        scheduleServiceWorkerRestNotification(end, label);
+        // Só prepara AudioContext (em modo ambient) se o aluno ativou som no timer
+        unlockAndStartBackgroundTimerAudio(restTimerSoundEnabledRef.current);
+        // Agenda a notificação nativa no Service Worker (silenciosa por padrão para não afetar música)
+        scheduleServiceWorkerRestNotification(end, label, restTimerSoundEnabledRef.current);
     };
 
     const stopRestTimer = () => {
@@ -1373,8 +1354,8 @@ const WorkoutExecution: React.FC = () => {
         if (newDiff > 0) {
             setInitialTime(prev => Math.max(prev, newDiff));
             notificationSentRef.current = false;
-            unlockAndStartBackgroundTimerAudio();
-            scheduleServiceWorkerRestNotification(newEnd, restTimerLabel);
+            unlockAndStartBackgroundTimerAudio(restTimerSoundEnabledRef.current);
+            scheduleServiceWorkerRestNotification(newEnd, restTimerLabel, restTimerSoundEnabledRef.current);
         }
     };
 
@@ -3204,6 +3185,24 @@ const WorkoutExecution: React.FC = () => {
 
                                     {/* Right side: Action Buttons */}
                                     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={toggleRestTimerSound}
+                                            aria-pressed={restTimerSoundEnabled}
+                                            aria-label={restTimerSoundEnabled ? 'Silenciar som do descanso para não afetar música' : 'Ativar som ao final do descanso'}
+                                            title={restTimerSoundEnabled ? 'Som ligado (toque para silenciar)' : 'Silencioso (não afeta sua música)'}
+                                            className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-all active:scale-90 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 before:absolute before:-inset-1 before:content-[''] ${
+                                                restTimerSoundEnabled
+                                                    ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40 hover:bg-sky-500/35'
+                                                    : timeLeft === 0
+                                                        ? 'bg-emerald-800/50 text-emerald-200/80 border border-emerald-500/20 hover:text-white'
+                                                        : 'bg-white/10 text-slate-300 hover:text-white hover:bg-white/15'
+                                            }`}
+                                        >
+                                            <span className="material-symbols-rounded text-base sm:text-lg" aria-hidden="true">
+                                                {restTimerSoundEnabled ? 'volume_up' : 'volume_off'}
+                                            </span>
+                                        </button>
                                         {timeLeft > 0 ? (
                                             <>
                                                 <div className="flex items-center bg-white/10 rounded-xl p-0.5">
@@ -3211,7 +3210,7 @@ const WorkoutExecution: React.FC = () => {
                                                         type="button"
                                                         onClick={() => addTime(-15)}
                                                         aria-label="Diminuir 15 segundos do descanso"
-                                                        className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-white hover:text-sky-400 active:scale-90 transition-transform"
+                                                        className="w-8 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-white hover:text-sky-400 active:scale-90 transition-transform"
                                                     >
                                                         <span className="material-symbols-rounded text-base sm:text-lg" aria-hidden="true">remove</span>
                                                     </button>
@@ -3220,7 +3219,7 @@ const WorkoutExecution: React.FC = () => {
                                                         type="button"
                                                         onClick={() => addTime(15)}
                                                         aria-label="Adicionar 15 segundos ao descanso"
-                                                        className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-white hover:text-sky-400 active:scale-90 transition-transform"
+                                                        className="w-8 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-white hover:text-sky-400 active:scale-90 transition-transform"
                                                     >
                                                         <span className="material-symbols-rounded text-base sm:text-lg" aria-hidden="true">add</span>
                                                     </button>
@@ -3229,7 +3228,7 @@ const WorkoutExecution: React.FC = () => {
                                                     type="button"
                                                     onClick={stopRestTimer}
                                                     aria-label="Pular descanso e continuar treino"
-                                                    className="h-9 sm:h-10 px-3.5 sm:px-4 bg-sky-500 hover:bg-sky-400 text-white font-bold rounded-xl shadow-md shadow-sky-500/25 active:scale-95 transition-all text-xs whitespace-nowrap flex items-center justify-center"
+                                                    className="h-9 sm:h-10 px-3 sm:px-4 bg-sky-500 hover:bg-sky-400 text-white font-bold rounded-xl shadow-md shadow-sky-500/25 active:scale-95 transition-all text-xs whitespace-nowrap flex items-center justify-center"
                                                 >
                                                     Pular
                                                 </button>
@@ -3270,6 +3269,8 @@ const WorkoutExecution: React.FC = () => {
                     cycles={hiitModal.exerciseIndex !== null && hiitModal.setIndex !== null ? (exercises[hiitModal.exerciseIndex]?.sets?.[hiitModal.setIndex]?.hiit_cycles || 8) : 8}
                     exerciseName={hiitModal.exerciseIndex !== null ? (exercises[hiitModal.exerciseIndex]?.name || '') : ''}
                     playBeepFn={playTransitionBeep}
+                    soundEnabled={restTimerSoundEnabled}
+                    onToggleSound={toggleRestTimerSound}
                     workSpeed={hiitModal.exerciseIndex !== null && hiitModal.setIndex !== null ? (Number(exercises[hiitModal.exerciseIndex]?.sets?.[hiitModal.setIndex]?.hiit_work_speed) || undefined) : undefined}
                     restSpeed={hiitModal.exerciseIndex !== null && hiitModal.setIndex !== null ? (Number(exercises[hiitModal.exerciseIndex]?.sets?.[hiitModal.setIndex]?.hiit_rest_speed) || undefined) : undefined}
                     onComplete={(cyclesCompleted, totalSeconds) => {
@@ -3784,9 +3785,11 @@ const HIITExecutionModal: React.FC<{
     exerciseName: string;
     onComplete: (cyclesCompleted: number, totalSeconds: number) => void;
     playBeepFn: (type: 'to_work' | 'to_rest' | 'finished') => void;
+    soundEnabled: boolean;
+    onToggleSound: () => void;
     workSpeed?: number;
     restSpeed?: number;
-}> = ({ isOpen, onClose, workSeconds, restSeconds, cycles, exerciseName, onComplete, playBeepFn, workSpeed, restSpeed }) => {
+}> = ({ isOpen, onClose, workSeconds, restSeconds, cycles, exerciseName, onComplete, playBeepFn, soundEnabled, onToggleSound, workSpeed, restSpeed }) => {
     const [phase, setPhase] = useState<'prep' | 'work' | 'rest' | 'finished'>('prep');
     const [currentCycle, setCurrentCycle] = useState(1);
     const [timeLeft, setTimeLeft] = useState(5);
@@ -3906,14 +3909,28 @@ const HIITExecutionModal: React.FC<{
                     <div>
                         <span className="text-[10px] font-extrabold uppercase tracking-widest bg-white/20 px-3 py-1 rounded-full text-white">HIIT</span>
                     </div>
-                    <button
-                        type="button"
-                        onClick={handleCloseSafe}
-                        aria-label="Fechar execução HIIT"
-                        className="min-w-[44px] min-h-[44px] p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition-colors flex items-center justify-center"
-                    >
-                        <span className="material-symbols-rounded" aria-hidden="true">close</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={onToggleSound}
+                            aria-pressed={soundEnabled}
+                            aria-label={soundEnabled ? 'Silenciar alertas sonoros do HIIT' : 'Ativar alertas sonoros do HIIT'}
+                            title={soundEnabled ? 'Som ligado (toque para silenciar)' : 'Silencioso (não afeta sua música)'}
+                            className="min-w-[44px] min-h-[44px] p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >
+                            <span className="material-symbols-rounded" aria-hidden="true">
+                                {soundEnabled ? 'volume_up' : 'volume_off'}
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleCloseSafe}
+                            aria-label="Fechar execução HIIT"
+                            className="min-w-[44px] min-h-[44px] p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >
+                            <span className="material-symbols-rounded" aria-hidden="true">close</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div className="text-center space-y-6 my-10 relative z-10">

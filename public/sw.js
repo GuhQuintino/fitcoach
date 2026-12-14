@@ -175,18 +175,24 @@ self.addEventListener('message', (event) => {
             restTimerTimeoutId = setTimeout(async () => {
                 restTimerTimeoutId = null;
                 try {
+                    const isSilent = data.silent !== false;
+                    const notificationOptions = {
+                        body: data.body || 'Descanso finalizado! Hora da próxima série 💪',
+                        icon: '/icon-192.png',
+                        badge: '/icon-192.png',
+                        tag: 'fitcoach-rest-timer',
+                        renotify: true,
+                        requireInteraction: false,
+                        silent: isSilent,
+                        data: { url: data.url || '/student/dashboard' }
+                    };
+                    // Pela especificação W3C Notifications, `vibrate` não pode ser enviado junto com `silent: true`
+                    if (!isSilent) {
+                        notificationOptions.vibrate = [300, 120, 300, 120, 450];
+                    }
                     await self.registration.showNotification(
                         data.title || 'FitCoach Pro — Descanso Finalizado! 💪',
-                        {
-                            body: data.body || 'Descanso finalizado! Hora da próxima série 💪',
-                            icon: '/icon-192.png',
-                            badge: '/icon-192.png',
-                            tag: 'fitcoach-rest-timer',
-                            renotify: true,
-                            requireInteraction: false,
-                            vibrate: [300, 120, 300, 120, 450],
-                            data: { url: data.url || '/student/dashboard' }
-                        }
+                        notificationOptions
                     );
                 } catch (err) {
                     // Ignore if permission was revoked

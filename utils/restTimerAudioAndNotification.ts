@@ -1,194 +1,293 @@
 // utils/restTimerAudioAndNotification.ts
 
+const REST_TIMER_SOUND_STORAGE_KEY = 'fitcoach_rest_timer_sound_enabled';
+
 let sharedAudioCtx: AudioContext | null = null;
-let keepAliveAudio: HTMLAudioElement | null = null;
-let beepAudioElement: HTMLAudioElement | null = null;
+let suspendTimerId: ReturnType<typeof setTimeout> | null = null;
 let wakeLockSentinel: any = null;
 
 /**
- * Gera um Data URI WAV PCM 16-bit mono em memória.
- * Permite tocar áudio via <audio> nativo mesmo com tela bloqueada no celular.
+ * Retorna se o som audível do cronômetro de descanso está habilitado.
+ * Padrão: `false` (silencioso / só vibração + visual) para garantir zero
+ * interferência em música (Spotify, YouTube Music, podcasts) no Android e iOS.
  */
-function createToneWavDataUri(
-    frequencies: { freq: number; durationMs: number; delayMs: number; volume?: number }[],
-    totalDurationMs: number
-): string {
-    const sampleRate = 22050;
-    const numSamples = Math.max(1, Math.floor((sampleRate * totalDurationMs) / 1000));
-    const buffer = new ArrayBuffer(44 + numSamples * 2);
-    const view = new DataView(buffer);
+export function isRestTimerSoundEnabled(): boolean {
+    try {
+        if (typeof localStorage === 'undefined') return false;
+        return localStorage.getItem(REST_TIMER_SOUND_STORAGE_KEY) === 'true';
+    } catch {
+        return false;
+    }
+}
 
-    const writeString = (offset: number, str: string) => {
-        for (let i = 0; i < str.length; i++) {
-            view.setUint8(offset + i, str.charCodeAt(i));
+/**
+ * Salva a preferência de som do cronômetro de descanso.
+ * Quando desativado, suspende imediatamente qualquer AudioContext aberto.
+ */
+export function setRestTimerSoundEnabled(enabled: boolean): void {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(REST_TIMER_SOUND_STORAGE_KEY, enabled ? 'true' : 'false');
         }
-    };
+    } catch {
+        // Ignora indisponibilidade de storage (ex: navegação privada restrita)
+    }
 
-    writeString(0, 'RIFF');
-    view.setUint32(4, 36 + numSamples * 2, true);
-    writeString(8, 'WAVE');
-    writeString(12, 'fmt ');
-    view.setUint32(16, 16, true); // PCM
-    view.setUint16(20, 1, true);  // Linear quantization
-    view.setUint16(22, 1, true);  // Mono
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    writeString(36, 'data');
-    view.setUint32(40, numSamples * 2, true);
+    if (!enabled) {
+        stopBackgroundTimerAudio();
+    }
+}
 
-    const samples = new Float32Array(numSamples);
-
-    for (const tone of frequencies) {
-        const startSample = Math.floor((tone.delayMs / 1000) * sampleRate);
-        const toneSamples = Math.floor((tone.durationMs / 1000) * sampleRate);
-        const vol = tone.volume ?? 0.85;
-
-        for (let i = 0; i < toneSamples && startSample + i < numSamples; i++) {
-            const t = i / sampleRate;
-            const progress = i / toneSamples;
-            // Envelope suave para evitar cliques
-            const envelope = progress < 0.08 ? progress / 0.08 : Math.exp(-3.5 * progress);
-            samples[startSample + i] += Math.sin(2 * Math.PI * tone.freq * t) * vol * envelope;
+/**
+ * Configura a Audio Session API como 'ambient' (Safari iOS 16.4+)
+ * para que eventuais beeps mixem por cima de música em segundo plano sem pausá-la.
+ */
+function configureAmbientAudioSession(): void {
+    try {
+        if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+            const audioSession = (navigator as any).audioSession;
+            if (audioSession && audioSession.type !== 'ambient') {
+                audioSession.type = 'ambient';
+            }
         }
+    } catch {
+        // Ignora caso o navegador não suporte alteração de audioSession.type
     }
-
-    for (let i = 0; i < numSamples; i++) {
-        const clamped = Math.max(-1, Math.min(1, samples[i]));
-        view.setInt16(44 + i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-    }
-
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
-    }
-    return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
 function getSharedAudioContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return null;
+    configureAmbientAudioSession();
     if (!sharedAudioCtx) {
         sharedAudioCtx = new AudioCtx();
     }
     return sharedAudioCtx;
 }
 
+function scheduleAudioContextSuspend(delayMs: number): void {
+    if (suspendTimerId !== null) {
+        clearTimeout(suspendTimerId);
+        suspendTimerId = null;
+    }
+
+    suspendTimerId = setTimeout(() => {
+        suspendTimerId = null;
+        try {
+            if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
+                sharedAudioCtx.suspend().catch(() => {});
+            }
+        } catch {}
+    }, delayMs);
+}
+
 /**
- * DEVE ser chamado sincronamente dentro do evento de clique do aluno
- * (ex: ao concluir série ou iniciar cronômetro) para desbloquear o áudio no iOS/Android
- * e iniciar o canal keep-alive silencioso que impede o congelamento do timer com tela bloqueada.
+ * Chamado dentro do gesto do usuário (ao iniciar descanso ou alterar tempo).
+ *
+ * IMPORTANTE (Zero Interferência com Música):
+ * - NÃO usa <audio> HTML5 em loop (keep-alive), pois no Android/iOS isso
+ *   toma AUDIOFOCUS_GAIN e pausa/abaixa Spotify, YouTube Music e podcasts.
+ * - Com o som desligado (padrão), não inicializa nem resume AudioContext.
+ * - Com o som ligado, apenas desbloqueia o AudioContext no gesto do usuário
+ *   em modo 'ambient' e o suspende logo em seguida para não segurar foco de áudio
+ *   durante a contagem do descanso.
  */
-export function unlockAndStartBackgroundTimerAudio(): void {
+export function unlockAndStartBackgroundTimerAudio(forceSound?: boolean): void {
+    const soundEnabled = forceSound ?? isRestTimerSoundEnabled();
+    if (!soundEnabled) return;
+
     try {
+        configureAmbientAudioSession();
         const ctx = getSharedAudioContext();
-        if (ctx && ctx.state === 'suspended') {
-            ctx.resume().catch(() => {});
-        }
+        if (!ctx) return;
 
-        if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
-            if (!beepAudioElement) {
-                const beepUri = createToneWavDataUri(
-                    [
-                        { freq: 880, durationMs: 140, delayMs: 0, volume: 0.95 },
-                        { freq: 880, durationMs: 140, delayMs: 170, volume: 0.95 },
-                        { freq: 1046.5, durationMs: 220, delayMs: 340, volume: 1.0 }
-                    ],
-                    650
-                );
-                beepAudioElement = new Audio(beepUri);
-                beepAudioElement.preload = 'auto';
-            }
-
-            if (!keepAliveAudio) {
-                // Áudio quase inaudível de 1s em loop para segurar a thread JS viva com a tela bloqueada
-                const silentUri = createToneWavDataUri(
-                    [{ freq: 40, durationMs: 100, delayMs: 0, volume: 0.0002 }],
-                    1000
-                );
-                keepAliveAudio = new Audio(silentUri);
-                keepAliveAudio.loop = true;
-                keepAliveAudio.volume = 0.01;
-            }
-
-            keepAliveAudio.play().catch(() => {});
+        if (ctx.state === 'suspended') {
+            ctx.resume()
+                .then(() => {
+                    // Suspende imediatamente após o unlock para não reter foco de áudio durante o descanso
+                    if (ctx.state === 'running') {
+                        ctx.suspend().catch(() => {});
+                    }
+                })
+                .catch(() => {});
+        } else if (ctx.state === 'running') {
+            ctx.suspend().catch(() => {});
         }
     } catch {
         // Ignora falhas em ambientes sem áudio (SSR/testes)
     }
 }
 
+/**
+ * Suspende o AudioContext compartilhado e limpa timers pendentes de suspensão,
+ * liberando imediatamente qualquer foco de áudio no dispositivo.
+ */
 export function stopBackgroundTimerAudio(): void {
+    if (suspendTimerId !== null) {
+        clearTimeout(suspendTimerId);
+        suspendTimerId = null;
+    }
+
     try {
-        if (keepAliveAudio) {
-            keepAliveAudio.pause();
-            keepAliveAudio.currentTime = 0;
+        if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
+            sharedAudioCtx.suspend().catch(() => {});
         }
     } catch {}
 }
 
 /**
- * Toca o sinal sonoro de fim de descanso (combinando HTML5 Audio + WebAudio + Vibração).
+ * Helper interno para testes unitários resetarem o estado singleton do AudioContext.
  */
-export async function playRestFinishedAlert(): Promise<void> {
-    stopBackgroundTimerAudio();
+export function __resetRestTimerAudioForTests(): void {
+    if (suspendTimerId !== null) {
+        clearTimeout(suspendTimerId);
+        suspendTimerId = null;
+    }
+    sharedAudioCtx = null;
+    wakeLockSentinel = null;
+}
 
-    // 1. Vibração física no celular (Android)
+/**
+ * Alerta de fim de descanso:
+ * - Sempre tenta vibração física no aparelho (não interfere em áudio/música).
+ * - Se o som do timer estiver DESATIVADO (padrão), não toca nenhum áudio (0% interferência).
+ * - Se o som do timer estiver ATIVADO, toca beep curto via Web Audio API (em modo 'ambient')
+ *   e suspende o AudioContext logo após o fim dos tons para liberar foco de áudio.
+ */
+export async function playRestFinishedAlert(forceSound?: boolean): Promise<void> {
+    // 1. Vibração física no celular (Android) — não afeta volume de outros apps
     try {
         if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
             navigator.vibrate([300, 120, 300, 120, 450]);
         }
     } catch {}
 
-    // 2. HTML5 Audio (toca mesmo se o WebAudio estiver bloqueado em background)
-    let htmlAudioPlayed = false;
-    try {
-        if (beepAudioElement) {
-            beepAudioElement.currentTime = 0;
-            beepAudioElement.volume = 1.0;
-            await beepAudioElement.play();
-            htmlAudioPlayed = true;
-        }
-    } catch {}
+    const soundEnabled = forceSound ?? isRestTimerSoundEnabled();
+    if (!soundEnabled) {
+        stopBackgroundTimerAudio();
+        return;
+    }
 
-    // 3. Web Audio API (reforço de volume e fallback)
+    // 2. Web Audio API (apenas quando o aluno habilitou som no timer)
     try {
+        configureAmbientAudioSession();
         const ctx = getSharedAudioContext();
-        if (ctx) {
-            if (ctx.state === 'suspended') {
-                await ctx.resume();
-            }
-            if (!htmlAudioPlayed || ctx.state === 'running') {
-                const now = ctx.currentTime;
-                [0, 0.17, 0.34].forEach((delay, idx) => {
-                    const osc = ctx.createOscillator();
-                    const gain = ctx.createGain();
-                    osc.connect(gain);
-                    gain.connect(ctx.destination);
-                    osc.frequency.value = idx === 2 ? 1046.5 : 880;
-                    osc.type = 'sine';
-                    gain.gain.setValueAtTime(0.9, now + delay);
-                    gain.gain.exponentialRampToValueAtTime(0.01, now + delay + 0.15);
-                    osc.start(now + delay);
-                    osc.stop(now + delay + 0.15);
-                });
-            }
+        if (!ctx) return;
+
+        if (ctx.state === 'suspended') {
+            await ctx.resume();
         }
+
+        const now = ctx.currentTime;
+        [0, 0.17, 0.34].forEach((delay, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.frequency.value = idx === 2 ? 1046.5 : 880;
+            osc.type = 'sine';
+            gain.gain.setValueAtTime(0.85, now + delay);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + delay + 0.15);
+            osc.start(now + delay);
+            osc.stop(now + delay + 0.15);
+        });
+
+        // Suspende logo após o término do último tom (~490ms + margem)
+        scheduleAudioContextSuspend(650);
     } catch {}
 }
 
 /**
- * Solicita permissão de notificação e agenda a notificação no Service Worker
- * para que ela dispare na barra superior do Android mesmo com a tela bloqueada.
+ * Alerta de transição para treinos intervalados (HIIT).
+ * Respeita a mesma preferência de som silencioso do cronômetro e suspende o AudioContext após tocar.
+ */
+export async function playWorkoutTransitionBeep(
+    type: 'to_work' | 'to_rest' | 'finished',
+    forceSound?: boolean
+): Promise<void> {
+    // Vibração tátil discreta sempre que disponível
+    try {
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+            const pattern = type === 'finished' ? [250, 100, 250, 100, 350] : type === 'to_work' ? [150, 80, 150] : [180];
+            navigator.vibrate(pattern);
+        }
+    } catch {}
+
+    const soundEnabled = forceSound ?? isRestTimerSoundEnabled();
+    if (!soundEnabled) return;
+
+    try {
+        configureAmbientAudioSession();
+        const ctx = getSharedAudioContext();
+        if (!ctx) return;
+
+        if (ctx.state === 'suspended') {
+            await ctx.resume();
+        }
+
+        const now = ctx.currentTime;
+        let suspendAfterMs = 450;
+
+        if (type === 'to_work') {
+            [0, 0.15].forEach(delay => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.value = 1000;
+                osc.type = 'sine';
+                gain.gain.setValueAtTime(0.8, now + delay);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + delay + 0.1);
+                osc.start(now + delay);
+                osc.stop(now + delay + 0.1);
+            });
+            suspendAfterMs = 400;
+        } else if (type === 'to_rest') {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.frequency.value = 600;
+            osc.type = 'sine';
+            gain.gain.setValueAtTime(0.8, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            osc.start(now);
+            osc.stop(now + 0.3);
+            suspendAfterMs = 450;
+        } else if (type === 'finished') {
+            [0, 0.2, 0.4].forEach((delay, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.value = 600 + (idx * 200);
+                osc.type = 'sine';
+                gain.gain.setValueAtTime(0.8, now + delay);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + delay + 0.18);
+                osc.start(now + delay);
+                osc.stop(now + delay + 0.18);
+            });
+            suspendAfterMs = 750;
+        }
+
+        scheduleAudioContextSuspend(suspendAfterMs);
+    } catch {}
+}
+
+/**
+ * Solicita permissão de notificação e agenda a notificação no Service Worker.
+ * Envia `silent: true` por padrão (quando o som está desligado) para que o sistema
+ * operacional não abaixe nem pause a música em execução.
  */
 export async function scheduleServiceWorkerRestNotification(
     endTimeMs: number,
-    label: string = 'Descanso'
+    label: string = 'Descanso',
+    soundEnabled?: boolean
 ): Promise<void> {
     if (typeof window === 'undefined') return;
+
+    const shouldPlaySound = soundEnabled ?? isRestTimerSoundEnabled();
 
     try {
         const notifApi = typeof Notification !== 'undefined' ? Notification : (typeof window !== 'undefined' ? (window as any).Notification : null);
@@ -203,7 +302,8 @@ export async function scheduleServiceWorkerRestNotification(
                 endTime: endTimeMs,
                 title: 'FitCoach Pro — Descanso Finalizado! 💪',
                 body: `${label} concluído! Hora de iniciar a próxima série.`,
-                url: window.location.pathname
+                url: window.location.pathname,
+                silent: !shouldPlaySound
             });
         }
     } catch {}
@@ -222,12 +322,20 @@ export async function cancelServiceWorkerRestNotification(): Promise<void> {
 }
 
 /**
- * Dispara a notificação imediatamente na barra superior do celular via Service Worker
- * (compatível com 100% dos celulares Android, ao contrário de `new Notification()`).
+ * Dispara a notificação imediatamente na barra superior do celular via Service Worker.
+ * Quando `silent: true` (padrão sem som), omite `vibrate` da NotificationOptions
+ * (conforme W3C spec, `silent: true` + `vibrate` dispara TypeError) para evitar
+ * audio ducking no Android/iOS.
  */
-export async function triggerImmediateRestNotification(label: string = 'Descanso'): Promise<void> {
+export async function triggerImmediateRestNotification(
+    label: string = 'Descanso',
+    soundEnabled?: boolean
+): Promise<void> {
     const notifApi = typeof Notification !== 'undefined' ? Notification : (typeof window !== 'undefined' ? (window as any).Notification : null);
     if (!notifApi || notifApi.permission !== 'granted') return;
+
+    const shouldPlaySound = soundEnabled ?? isRestTimerSoundEnabled();
+    const isSilent = !shouldPlaySound;
 
     const title = 'FitCoach Pro — Descanso Finalizado! 💪';
     const options: any = {
@@ -237,9 +345,14 @@ export async function triggerImmediateRestNotification(label: string = 'Descanso
         tag: 'fitcoach-rest-timer',
         renotify: true,
         requireInteraction: false,
-        vibrate: [300, 120, 300, 120, 450],
+        silent: isSilent,
         data: { url: window.location.pathname }
     };
+
+    // Pela especificação W3C Notifications, `vibrate` não pode coexistir com `silent: true`
+    if (!isSilent) {
+        options.vibrate = [300, 120, 300, 120, 450];
+    }
 
     try {
         if ('serviceWorker' in navigator) {
