@@ -95,7 +95,7 @@ const AuthenticatedRedirect = () => {
     if (loading) return <LoadingScreen />;
 
     if (session) {
-        if (role === 'admin') return <Navigate to="/admin/dashboard" replace />;
+        if (role === 'admin') return <Navigate to="/coach/dashboard" replace />;
         if (status === 'pending') return <Navigate to="/waiting-approval" replace />;
 
         if (expiresAt) {
