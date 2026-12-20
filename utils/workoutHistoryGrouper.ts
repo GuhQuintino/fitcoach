@@ -88,7 +88,12 @@ export function groupExerciseSessions(
             (s) => s && s.exercise_id === targetExerciseId
         );
 
-        if (matchingSets.length === 0) continue;
+        // Buscar feedback específico deste exercício na sessão
+        const exerciseFeedback =
+            log.exercise_feedback_logs?.find((f) => f && f.exercise_id === targetExerciseId)
+                ?.feedback_text || null;
+
+        if (matchingSets.length === 0 && !exerciseFeedback) continue;
 
         // Ordenar séries por set_order -> micro_set_index -> completed_at
         const sortedSets = [...matchingSets].sort((a, b) => {
@@ -157,11 +162,6 @@ export function groupExerciseSessions(
 
         const hasPerExerciseTime = Boolean(realSetCompletedAt);
         const sessionFinishedAt = realSetCompletedAt ?? log.finished_at;
-
-        // Buscar feedback específico deste exercício na sessão
-        const exerciseFeedback =
-            log.exercise_feedback_logs?.find((f) => f && f.exercise_id === targetExerciseId)
-                ?.feedback_text || null;
 
         sessions.push({
             sessionId: log.id,

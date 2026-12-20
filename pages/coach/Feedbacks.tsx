@@ -12,6 +12,7 @@ import {
     formatMarkAllAsReadPrompt,
     formatMarkAllSuccessToast,
     getStudentFilterOption,
+    groupSessionExercisesWithFeedbacks,
     StudentFilterOption,
 } from '../../utils/coachFeedbackFilters';
 import { formatDateBR } from '../../utils/dateTime';
@@ -286,7 +287,8 @@ const Feedbacks: React.FC = () => {
                             exercise_id,
                             feedback_text,
                             sentiment,
-                            created_at
+                            created_at,
+                            exercise:exercises (id, name, exercise_type)
                         ),
                         workout_exercise_substitutions (
                             id,
@@ -814,7 +816,8 @@ const Feedbacks: React.FC = () => {
                                                         const matchingSet = log.set_logs?.find(
                                                             (s: any) => s.exercise_id === ef.exercise_id
                                                         );
-                                                        const exName = matchingSet?.exercise?.name || 'Exercício';
+                                                        const efEx = Array.isArray(ef.exercise) ? ef.exercise[0] : ef.exercise;
+                                                        const exName = matchingSet?.exercise?.name || efEx?.name || 'Exercício';
                                                         return (
                                                             <div
                                                                 key={ef.id}
@@ -952,23 +955,10 @@ const Feedbacks: React.FC = () => {
                                         <div className="px-5 pb-6 bg-slate-50/70 dark:bg-slate-900/30 border-t border-slate-100 dark:border-slate-800 animate-fade-in">
                                             <div className="pt-4 space-y-4">
                                                 {(() => {
-                                                    const grouped = (log.set_logs || []).reduce(
-                                                        (acc: any, set: any) => {
-                                                            const key = set.exercise_id || 'unknown';
-                                                            if (!acc[key]) {
-                                                                acc[key] = {
-                                                                    name: set.exercise?.name || 'Exercício',
-                                                                    exerciseId: set.exercise_id,
-                                                                    sets: [],
-                                                                };
-                                                            }
-                                                            acc[key].sets.push(set);
-                                                            return acc;
-                                                        },
-                                                        {}
-                                                    );
-
-                                                    return Object.values(grouped).map((group: any) => {
+                                                    return groupSessionExercisesWithFeedbacks(
+                                                        log.set_logs,
+                                                        log.exercise_feedback_logs
+                                                    ).map((group) => {
                                                         const delta = comparison?.exerciseDeltas?.[group.exerciseId];
                                                         const exerciseFeedback = log.exercise_feedback_logs?.find(
                                                             (f: any) => f.exercise_id === group.exerciseId
@@ -1029,6 +1019,11 @@ const Feedbacks: React.FC = () => {
                                                                 </div>
 
                                                                 {/* Grid de Séries */}
+                                                                {group.sets.length === 0 ? (
+                                                                    <p className="text-xs italic text-slate-500 dark:text-slate-400 px-1 py-1">
+                                                                        Nenhuma série marcada (apenas feedback escrito)
+                                                                    </p>
+                                                                ) : (
                                                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                                                     {group.sets.map((set: any, idx: number) => (
                                                                         <div
@@ -1085,6 +1080,7 @@ const Feedbacks: React.FC = () => {
                                                                         </div>
                                                                     ))}
                                                                 </div>
+                                                                )}
 
                                                                 {/* Feedback do Exercício nesta Sessão */}
                                                                 {exerciseFeedback && (

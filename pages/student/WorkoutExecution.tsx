@@ -58,6 +58,11 @@ import {
     clearWorkoutReviewField, DROP_FIELDS, EFFORT_FIELDS, getWorkoutReviewFields,
     STRENGTH_FIELDS, SUB_SET_FIELDS, WorkoutReviewField
 } from '../../utils/workoutFieldReview';
+import {
+    getSubSetRepsPlaceholder,
+    resolveSubSetAutoFillReps,
+    parseSubSetRepsForPersistence
+} from '../../utils/subSetInputHelpers';
 
 const reviewFieldClass = 'bg-amber-50 dark:bg-amber-950 border-amber-500 dark:border-amber-500 text-amber-950 dark:text-amber-100 placeholder:text-amber-800 dark:placeholder:text-amber-200';
 
@@ -1027,17 +1032,8 @@ const WorkoutExecution: React.FC = () => {
         const isNowCompleted = !wasCompleted;
 
         let subReps = currentSubs[subIndex].reps;
-        if (isNowCompleted && (!subReps || subReps === '')) {
-            if (currentSet.set_method === 'muscle_round') {
-                subReps = '4';
-            } else if (currentSet.set_method === 'method_3_7') {
-                subReps = String(subIndex + 3);
-            } else if (currentSet.set_method === 'myo_reps') {
-                subReps = '4';
-            } else {
-                const baseReps = parseInt(currentSet.reps || '8', 10);
-                subReps = String(Math.max(2, Math.round(baseReps / 2)));
-            }
+        if (isNowCompleted) {
+            subReps = resolveSubSetAutoFillReps(currentSet.set_method, subIndex, subReps);
         }
 
         currentSubs[subIndex] = {
@@ -1663,7 +1659,7 @@ const WorkoutExecution: React.FC = () => {
                                         set_type: sanitizeSetType(set.type),
                                         set_order: i,
                                         weight_kg: parseFloat(set.weight) || 0,
-                                        reps_completed: parseInt(sub.reps) || 0,
+                                        reps_completed: parseSubSetRepsForPersistence(sub.reps),
                                         rpe_actual: null,
                                         completed_at: setCompletedAt,
                                         time_completed: null,
@@ -1834,7 +1830,7 @@ const WorkoutExecution: React.FC = () => {
                                             set_type: sanitizeSetType(set.type),
                                             set_order: i,
                                             weight_kg: parseFloat(set.weight) || 0,
-                                            reps_completed: parseInt(sub.reps) || 0,
+                                            reps_completed: parseSubSetRepsForPersistence(sub.reps),
                                             rpe_actual: null,
                                             completed_at: setCompletedAt,
                                             time_completed: null,
@@ -2901,7 +2897,7 @@ const WorkoutExecution: React.FC = () => {
                                                                     inputMode="numeric"
                                                                     aria-label={`Repetições da Sub-série ${sub.index}`}
                                                                     {...reviewAttributes(subNeedsReview)}
-                                                                    placeholder={sub.reps || (set.set_method === 'muscle_round' ? '4' : set.set_method === 'method_3_7' ? String(sub.index + 2) : '4')}
+                                                                    placeholder={getSubSetRepsPlaceholder(set.set_method, subIndex)}
                                                                     value={sub.reps}
                                                                     onChange={(e) => handleSubSetChange(exIndex, setIndex, subIndex, 'reps', e.target.value)}
                                                                     className={`w-full min-h-[44px] h-11 text-center text-xs sm:text-sm font-bold border rounded-xl focus:border-sky-500 focus:ring-1 focus:ring-sky-500 p-0 transition-all shadow-sm ${subNeedsReview ? reviewFieldClass : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-900 dark:text-white'}`}

@@ -61,68 +61,113 @@ const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
         try {
             setLoading(true);
 
-            let allLogs: any[] = [];
-            let from = 0;
-            const BATCH_SIZE = 1000;
-            let hasMore = true;
+            const fetchLogsByRelation = async (relation: 'set_logs' | 'exercise_feedback_logs') => {
+                const selectSetLogs = relation === 'set_logs' ? 'set_logs!inner' : 'set_logs';
+                const selectFeedbacks = relation === 'exercise_feedback_logs' ? 'exercise_feedback_logs!inner' : 'exercise_feedback_logs';
+                const rows: any[] = [];
+                let from = 0;
+                const BATCH_SIZE = 1000;
+                let hasMore = true;
 
-            // Busca paginada contornando o limite max-rows do PostgREST sem cortes artificiais
-            while (hasMore) {
-                const { data, error } = await supabase
-                    .from('workout_logs')
-                    .select(`
-                        id,
-                        started_at,
-                        finished_at,
-                        workout:workouts (name),
-                        set_logs!inner (
+                // Busca paginada contornando o limite max-rows do PostgREST sem cortes artificiais
+                while (hasMore) {
+                    const { data, error } = await supabase
+                        .from('workout_logs')
+                        .select(`
                             id,
-                            exercise_id,
-                            set_order,
-                            weight_kg,
-                            reps_completed,
-                            rpe_actual,
-                            set_type,
-                            time_completed,
-                            distance_completed,
-                            speed_actual,
-                            hiit_cycles_completed,
-                            completed_at,
-                            group_round,
-                            set_method,
-                            micro_set_index,
-                            execution_mode,
-                            tempo_used,
-                            timer_mode,
-                            exercise:exercises (
-                                exercise_type
+                            started_at,
+                            finished_at,
+                            workout:workouts (name),
+                            ${selectSetLogs} (
+                                id,
+                                exercise_id,
+                                set_order,
+                                weight_kg,
+                                reps_completed,
+                                rpe_actual,
+                                set_type,
+                                time_completed,
+                                distance_completed,
+                                speed_actual,
+                                hiit_cycles_completed,
+                                completed_at,
+                                group_round,
+                                set_method,
+                                micro_set_index,
+                                execution_mode,
+                                tempo_used,
+                                timer_mode,
+                                exercise:exercises (
+                                    exercise_type
+                                )
+                            ),
+                            ${selectFeedbacks} (
+                                exercise_id,
+                                feedback_text
                             )
-                        ),
-                        exercise_feedback_logs (
-                            exercise_id,
-                            feedback_text
-                        )
-                    `)
-                    .eq('student_id', studentId)
-                    .eq('set_logs.exercise_id', exerciseId)
-                    .eq('exercise_feedback_logs.exercise_id', exerciseId)
-                    .order('finished_at', { ascending: false })
-                    .range(from, from + BATCH_SIZE - 1);
+                        `)
+                        .eq('student_id', studentId)
+                        .eq('set_logs.exercise_id', exerciseId)
+                        .eq('exercise_feedback_logs.exercise_id', exerciseId)
+                        .order('finished_at', { ascending: false })
+                        .range(from, from + BATCH_SIZE - 1);
 
-                if (error) throw error;
+                    if (error) throw error;
 
-                if (data && data.length > 0) {
-                    allLogs = [...allLogs, ...data];
-                    from += data.length;
-                    hasMore = data.length === BATCH_SIZE;
-                } else {
-                    hasMore = false;
+                    if (data && data.length > 0) {
+                        rows.push(...data);
+                        from += data.length;
+                        hasMore = data.length === BATCH_SIZE;
+                    } else {
+                        hasMore = false;
+                    }
+                }
+
+                return rows;
+            };
+
+            const [logsWithSets, logsWithFeedbackOnly] = await Promise.all([
+                fetchLogsByRelation('set_logs'),
+                fetchLogsByRelation('exercise_feedback_logs'),
+            ]);
+
+            // Mesclar e deduplicar por workout_logs.id preservando set_logs e exercise_feedback_logs
+            const mergedById = new Map<string, any>();
+            for (const log of [...logsWithSets, ...logsWithFeedbackOnly]) {
+                if (!log?.id) continue;
+                const existing = mergedById.get(log.id);
+                if (!existing) {
+                    mergedById.set(log.id, {
+                        ...log,
+                        set_logs: Array.isArray(log.set_logs) ? [...log.set_logs] : [],
+                        exercise_feedback_logs: Array.isArray(log.exercise_feedback_logs)
+                            ? [...log.exercise_feedback_logs]
+                            : [],
+                    });
+                    continue;
+                }
+                const setIds = new Set(existing.set_logs.map((s: any) => s.id));
+                for (const s of log.set_logs || []) {
+                    if (s?.id && !setIds.has(s.id)) {
+                        existing.set_logs.push(s);
+                        setIds.add(s.id);
+                    }
+                }
+                const fbKeys = new Set(
+                    existing.exercise_feedback_logs.map((f: any) => `${f.exercise_id}:${f.feedback_text}`)
+                );
+                for (const f of log.exercise_feedback_logs || []) {
+                    const key = `${f?.exercise_id}:${f?.feedback_text}`;
+                    if (f && !fbKeys.has(key)) {
+                        existing.exercise_feedback_logs.push(f);
+                        fbKeys.add(key);
+                    }
                 }
             }
 
             if (!isMounted) return;
 
-            const grouped = groupExerciseSessions(allLogs, exerciseId);
+            const grouped = groupExerciseSessions(Array.from(mergedById.values()), exerciseId);
             setSessions(grouped);
         } catch (err) {
             if (isMounted) {
@@ -257,7 +302,12 @@ const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
 
                                         {/* Sets List */}
                                         <div className="p-3 space-y-2">
-                                            {session.sets.map((set, idx) => (
+                                            {session.sets.length === 0 ? (
+                                                <p className="text-xs italic text-slate-500 dark:text-slate-400 px-1 py-1">
+                                                    Nenhuma série marcada nesta sessão
+                                                </p>
+                                            ) : (
+                                                session.sets.map((set, idx) => (
                                                 <div
                                                     key={set.id}
                                                     className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 shadow-xs"
@@ -347,7 +397,8 @@ const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
                                                         </div>
                                                     )}
                                                 </div>
-                                            ))}
+                                            ))
+                                            )}
                                         </div>
 
                                         {/* Exercise Specific Feedback Footer */}

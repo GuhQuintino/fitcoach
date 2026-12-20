@@ -124,3 +124,45 @@ export const getStudentFilterOption = (
     }
     return students.find((s) => s.id === selectedStudentId) || null;
 };
+
+export interface GroupedFeedbackExercise {
+    exerciseId: string;
+    name: string;
+    sets: any[];
+}
+
+/**
+ * Agrupa set_logs por exercise_id e garante que feedbacks escritos em exercícios
+ * sem séries registradas também apareçam na visualização expandida do treinador.
+ */
+export const groupSessionExercisesWithFeedbacks = (
+    setLogs: any[] | null | undefined,
+    exerciseFeedbackLogs: any[] | null | undefined
+): GroupedFeedbackExercise[] => {
+    const acc: Record<string, GroupedFeedbackExercise> = {};
+
+    for (const set of setLogs || []) {
+        const key = set?.exercise_id || 'unknown';
+        if (!acc[key]) {
+            acc[key] = {
+                exerciseId: key,
+                name: set?.exercise?.name || 'Exercício',
+                sets: [],
+            };
+        }
+        acc[key].sets.push(set);
+    }
+
+    for (const ef of exerciseFeedbackLogs || []) {
+        const key = ef?.exercise_id;
+        if (!key || acc[key]) continue;
+        const ex = Array.isArray(ef?.exercise) ? ef.exercise[0] : ef?.exercise;
+        acc[key] = {
+            exerciseId: key,
+            name: ex?.name || 'Exercício',
+            sets: [],
+        };
+    }
+
+    return Object.values(acc);
+};
