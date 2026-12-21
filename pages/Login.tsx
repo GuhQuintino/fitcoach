@@ -3,6 +3,8 @@ import { supabase } from '../lib/supabaseClient';
 import { useNavigate, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { sanitizeEmail, sanitizePassword } from '../utils/authSanitizer';
+import InstallVideoModal from '../components/shared/InstallVideoModal';
+import { getCurrentPwaBrowserInfo } from '../utils/pwaBrowser';
 
 const COACH_WHATSAPP = '5511992616777';
 
@@ -13,7 +15,9 @@ const Login: React.FC = () => {
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
+    const [isInstallVideoOpen, setIsInstallVideoOpen] = useState(false);
     const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
+    const [browserInfo] = useState(() => getCurrentPwaBrowserInfo());
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -294,6 +298,34 @@ const Login: React.FC = () => {
                     </div>
                 </div>
             )}
+
+            {browserInfo.isIOS && !browserInfo.isStandalone && (
+                <button
+                    type="button"
+                    onClick={() => setIsInstallVideoOpen(true)}
+                    aria-label="Assistir vídeo de como instalar o FitCoach Pro no iPhone"
+                    className={`mt-5 w-full max-w-sm min-h-[44px] px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] border shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        browserInfo.needsOpenInSafari
+                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 hover:bg-amber-100/80 dark:hover:bg-amber-950/60'
+                            : 'bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:border-primary/40 hover:text-primary'
+                    }`}
+                >
+                    <span className="material-symbols-rounded text-lg text-primary shrink-0" aria-hidden="true">
+                        play_circle
+                    </span>
+                    <span>
+                        {browserInfo.needsOpenInSafari
+                            ? 'Abriu fora do Safari? Ver como instalar no iPhone'
+                            : 'Como instalar o app no iPhone (40s)'}
+                    </span>
+                </button>
+            )}
+
+            <InstallVideoModal
+                isOpen={isInstallVideoOpen}
+                onClose={() => setIsInstallVideoOpen(false)}
+                browserInfo={browserInfo}
+            />
 
             <p className="mt-8 text-xs text-slate-600 dark:text-slate-400 font-bold uppercase tracking-widest tabular-nums">
                 Fitcoach Pro © {new Date().getFullYear()}

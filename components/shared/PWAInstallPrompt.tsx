@@ -1,19 +1,22 @@
 import React, { useState, useEffect } from 'react';
+import InstallVideoModal from './InstallVideoModal';
+import { getCurrentPwaBrowserInfo, type PwaBrowserInfo } from '../../utils/pwaBrowser';
 
 const SNOOZE_STORAGE_KEY = 'fc_pwa_install_dismissed_until';
 
 const PWAInstallPrompt: React.FC = () => {
     const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
     const [showBanner, setShowBanner] = useState(false);
-    const [platform, setPlatform] = useState<'android' | 'ios' | 'other'>('other');
+    const [isVideoOpen, setIsVideoOpen] = useState(false);
+    const [browserInfo, setBrowserInfo] = useState<PwaBrowserInfo>(() =>
+        getCurrentPwaBrowserInfo()
+    );
 
     useEffect(() => {
-        // Verifica se já está em modo standalone (PWA instalado)
-        const isStandalone = window.matchMedia('(display-mode: standalone)').matches
-            || (window.navigator as any).standalone
-            || document.referrer.includes('android-app://');
+        const info = getCurrentPwaBrowserInfo();
+        setBrowserInfo(info);
 
-        if (isStandalone) return;
+        if (info.isStandalone) return;
 
         // Verifica se o usuário já dispensou este aviso nos últimos 7 dias
         try {
@@ -21,17 +24,12 @@ const PWAInstallPrompt: React.FC = () => {
             if (dismissedUntil && new Date(dismissedUntil).getTime() > Date.now()) {
                 return;
             }
-        } catch (e) {
+        } catch {
             // Ignora falhas de acesso ao storage
         }
 
-        // Detecção de plataforma
-        const userAgent = window.navigator.userAgent.toLowerCase();
-        if (/iphone|ipad|ipod/.test(userAgent)) {
-            setPlatform('ios');
+        if (info.isIOS) {
             setShowBanner(true);
-        } else if (/android/.test(userAgent)) {
-            setPlatform('android');
         }
 
         // Listener nativo do Chrome para instalação no Android
@@ -64,69 +62,94 @@ const PWAInstallPrompt: React.FC = () => {
             // Adia por 7 dias para não ser invasivo com o usuário
             const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
             localStorage.setItem(SNOOZE_STORAGE_KEY, nextWeek);
-        } catch (e) {
+        } catch {
             // Ignora erro de storage
         }
     };
 
     if (!showBanner) return null;
 
+    const iosSubtitle = browserInfo.needsOpenInSafari
+        ? 'Abra no Safari para instalar — toque em Ver vídeo para o passo a passo.'
+        : 'Toque em ••• → Compartilhar → "Adicionar à Tela de Início".';
+
     return (
-        <div
-            role="region"
-            aria-label="Instalação do FitCoach Pro"
-            className="bg-slate-900 dark:bg-slate-800 p-4 rounded-2xl shadow-soft border border-white/10 relative overflow-hidden group"
-        >
-            {/* Elemento decorativo sutil */}
-            <div className="absolute -right-4 -top-4 w-24 h-24 bg-white/5 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700 pointer-events-none"></div>
+        <>
+            <div
+                role="region"
+                aria-label="Instalação do FitCoach Pro"
+                className="bg-slate-900 dark:bg-slate-800 p-4 rounded-2xl shadow-soft border border-white/10 relative overflow-hidden group"
+            >
+                {/* Elemento decorativo sutil */}
+                <div className="absolute -right-4 -top-4 w-24 h-24 bg-white/5 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700 pointer-events-none" />
 
-            <div className="relative z-10 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
-                        <span className="material-symbols-rounded text-white text-xl" aria-hidden="true">download</span>
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
+                            <span className="material-symbols-rounded text-white text-xl" aria-hidden="true">
+                                download
+                            </span>
+                        </div>
+
+                        <div className="min-w-0">
+                            <h3 className="text-white font-bold text-sm truncate">
+                                Instalar FitCoach Pro
+                            </h3>
+                            <p className="text-slate-200 text-[11px] leading-snug mt-0.5 line-clamp-2">
+                                {browserInfo.isIOS
+                                    ? iosSubtitle
+                                    : 'Acesso rápido com suporte a notificações e offline.'}
+                            </p>
+                        </div>
                     </div>
 
-                    <div className="min-w-0">
-                        <h3 className="text-white font-bold text-sm truncate">Instalar FitCoach Pro</h3>
-                        <p className="text-slate-200 text-[11px] leading-snug mt-0.5 line-clamp-2">
-                            {platform === 'ios'
-                                ? 'Toque em compartilhar e "Adicionar à Tela de Início"'
-                                : 'Acesso rápido com suporte a notificações e offline.'}
-                        </p>
-                    </div>
-                </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                        {browserInfo.isAndroid && (
+                            <button
+                                type="button"
+                                onClick={handleInstallClick}
+                                aria-label="Instalar FitCoach Pro agora"
+                                className="min-h-[44px] bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-md shadow-emerald-600/30 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 motion-reduce:transition-none"
+                            >
+                                Instalar
+                            </button>
+                        )}
 
-                <div className="flex items-center gap-2 shrink-0">
-                    {platform === 'android' && (
+                        {browserInfo.isIOS && (
+                            <button
+                                type="button"
+                                onClick={() => setIsVideoOpen(true)}
+                                aria-label="Assistir vídeo de como instalar no iPhone"
+                                className="min-h-[44px] bg-primary hover:bg-sky-400 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-md shadow-primary/30 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 motion-reduce:transition-none whitespace-nowrap"
+                            >
+                                <span className="material-symbols-rounded text-base" aria-hidden="true">
+                                    play_circle
+                                </span>
+                                <span>Ver vídeo</span>
+                            </button>
+                        )}
+
                         <button
                             type="button"
-                            onClick={handleInstallClick}
-                            aria-label="Instalar FitCoach Pro agora"
-                            className="min-h-[44px] bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-md shadow-emerald-600/30 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 motion-reduce:transition-none"
+                            onClick={handleDismiss}
+                            title="Dispensar por 7 dias"
+                            aria-label="Dispensar aviso de instalação por 7 dias"
+                            className="min-w-[44px] min-h-[44px] text-slate-400 hover:text-white transition-colors flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                         >
-                            Instalar
+                            <span className="material-symbols-rounded text-lg" aria-hidden="true">
+                                close
+                            </span>
                         </button>
-                    )}
-
-                    {platform === 'ios' && (
-                        <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1.5 rounded-lg border border-white/5" aria-hidden="true">
-                            <span className="material-symbols-rounded text-white text-base">ios_share</span>
-                            <span className="material-symbols-rounded text-white text-base">add_box</span>
-                        </div>
-                    )}
-
-                    <button
-                        type="button"
-                        onClick={handleDismiss}
-                        title="Dispensar por 7 dias"
-                        aria-label="Dispensar aviso de instalação por 7 dias"
-                        className="min-w-[44px] min-h-[44px] text-slate-400 hover:text-white transition-colors flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                    >
-                        <span className="material-symbols-rounded text-lg" aria-hidden="true">close</span>
-                    </button>
+                    </div>
                 </div>
             </div>
-        </div>
+
+            <InstallVideoModal
+                isOpen={isVideoOpen}
+                onClose={() => setIsVideoOpen(false)}
+                browserInfo={browserInfo}
+            />
+        </>
     );
 };
 
