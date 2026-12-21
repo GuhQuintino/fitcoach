@@ -268,7 +268,7 @@ const History: React.FC = () => {
                 <div className="absolute bottom-40 left-0 w-56 h-56 bg-sky-400/10 rounded-full blur-3xl"></div>
             </div>
 
-            <header className="relative sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-100/50 dark:border-slate-800/50 shadow-sm px-6 py-4 flex items-center justify-between">
+            <header className="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-100/50 dark:border-slate-800/50 shadow-sm px-6 pt-safe-4 pb-4 flex items-center justify-between">
                 <div>
                     <h1 className="text-xl font-bold text-slate-900 dark:text-white font-display">Histórico</h1>
                     <p className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-0.5">Seus treinos realizados</p>

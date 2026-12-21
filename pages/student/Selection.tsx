@@ -234,7 +234,7 @@ const Selection: React.FC = () => {
 
     if (!routine) return (
         <MainLayout>
-            <header className="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md px-4 py-3 flex items-center justify-between border-b border-slate-200 dark:border-white/5">
+            <header className="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md px-4 pt-safe-3 pb-3 flex items-center justify-between border-b border-slate-200 dark:border-white/5">
                 <Link to="/student/dashboard" aria-label="Voltar para a tela inicial" className="min-w-[44px] min-h-[44px] p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center">
                     <span className="material-symbols-rounded text-slate-700 dark:text-slate-200" aria-hidden="true">arrow_back_ios_new</span>
                 </Link>
@@ -262,7 +262,7 @@ const Selection: React.FC = () => {
                 <div className="absolute bottom-40 left-0 w-56 h-56 bg-blue-400/10 rounded-full blur-3xl"></div>
             </div>
 
-            <header className="relative sticky top-0 z-30 bg-white dark:bg-slate-900 px-4 py-3 flex items-center justify-between border-b border-slate-200/50 dark:border-white/5">
+            <header className="sticky top-0 z-30 bg-white dark:bg-slate-900 px-4 pt-safe-3 pb-3 flex items-center justify-between border-b border-slate-200/50 dark:border-white/5">
                 <Link to="/student/dashboard" aria-label="Voltar para a tela inicial" className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-sky-500 hover:border-sky-300 dark:hover:border-sky-600 transition-colors shadow-sm active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                     <span className="material-symbols-rounded text-xl" aria-hidden="true">arrow_back</span>
                 </Link>

@@ -318,7 +318,7 @@ const StudentDashboard: React.FC = () => {
     return (
         <MainLayout>
             {/* Rich Header */}
-            <header className="bg-white dark:bg-slate-800 rounded-b-[2.5rem] px-6 pt-12 pb-8 shadow-sm relative z-10 transition-colors duration-300">
+            <header className="bg-white dark:bg-slate-800 rounded-b-[2.5rem] px-6 pt-[max(3rem,calc(1rem+env(safe-area-inset-top,0px)))] pb-8 shadow-sm relative z-10 transition-colors duration-300">
                 <div className="flex items-center justify-between mb-6">
                     <div className="flex items-center gap-3">
                         <div className="relative">

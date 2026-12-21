@@ -312,7 +312,7 @@ const StudentProfile: React.FC = () => {
     return (
         <MainLayout>
             {/* Clean Header */}
-            <header className="bg-white dark:bg-slate-800 pt-12 pb-6 px-6 border-b border-slate-100 dark:border-slate-700">
+            <header className="bg-white dark:bg-slate-800 pt-[max(3rem,calc(1rem+env(safe-area-inset-top,0px)))] pb-6 px-6 border-b border-slate-100 dark:border-slate-700">
                 <div className="flex items-center justify-between mb-8">
                     <div className="flex flex-col">
                         <h1 className="font-display text-2xl font-black text-slate-900 dark:text-white leading-tight">Perfil</h1>

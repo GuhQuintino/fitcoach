@@ -309,7 +309,7 @@ const Evolution: React.FC = () => {
     return (
         <MainLayout>
             {/* Header */}
-            <header className="w-full px-5 py-4 flex items-center gap-3 sticky top-0 bg-white dark:bg-slate-900 z-30 border-b border-slate-100 dark:border-slate-800">
+            <header className="w-full px-5 pt-safe-4 pb-4 flex items-center gap-3 sticky top-0 bg-white dark:bg-slate-900 z-30 border-b border-slate-100 dark:border-slate-800">
                 <button
                     type="button"
                     onClick={() => navigate(-1)}

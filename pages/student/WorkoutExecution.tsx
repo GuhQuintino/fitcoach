@@ -2982,7 +2982,7 @@ const WorkoutExecution: React.FC = () => {
             <>
                 <div className="min-h-screen bg-white dark:bg-slate-900 pb-24 relative">
                     {/* Header */}
-                    <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 py-3 border-b border-slate-100 dark:border-slate-800 transition-colors">
+                    <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 pt-safe-3 pb-3 border-b border-slate-100 dark:border-slate-800 transition-colors">
                         <div className="flex items-center justify-between gap-3">
                             <button
                                 type="button"
@@ -3149,6 +3149,20 @@ const WorkoutExecution: React.FC = () => {
                                 );
                             })}
                         </div>
+
+                        {exercises.length > 0 && (
+                            <div className="pt-2 pb-4">
+                                <button
+                                    type="button"
+                                    onClick={handleFinishWorkout}
+                                    aria-label="Concluir treino ao final da lista"
+                                    className="w-full min-h-[52px] bg-primary hover:bg-sky-600 text-white font-bold px-6 py-3.5 rounded-2xl transition-all shadow-md shadow-primary/20 hover:shadow-glow active:scale-[0.99] text-base flex items-center justify-center gap-2"
+                                >
+                                    <span className="material-symbols-rounded text-xl" aria-hidden="true">check_circle</span>
+                                    Concluir Treino
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     {/* Compact Floating Rest Timer */}

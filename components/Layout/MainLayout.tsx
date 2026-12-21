@@ -18,7 +18,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, className = '' }) => 
     const showNav = !!session;
 
     return (
-        <div className={`min-h-screen w-full bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-50 transition-colors duration-300 overflow-x-hidden ${className}`}>
+        <div className={`min-h-screen w-full bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-50 transition-colors duration-300 overflow-x-clip ${className}`}>
             {/* Global Offline / Sync Banner */}
             {!isDemo && <OfflineBanner />}
 

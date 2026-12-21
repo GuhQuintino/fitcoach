@@ -18,7 +18,7 @@ const OfflineBanner: React.FC = () => {
             <div
                 role="status"
                 aria-live="polite"
-                className="bg-amber-500 text-amber-950 px-4 py-2 text-xs font-bold flex items-center justify-between shadow-md sticky top-0 z-50 animate-slide-down"
+                className="bg-amber-500 text-amber-950 px-4 pt-safe-2 pb-2 text-xs font-bold flex items-center justify-between shadow-md sticky top-0 z-50 animate-slide-down"
             >
                 <div className="flex items-center gap-2">
                     <span className="material-symbols-rounded text-base" aria-hidden="true">wifi_off</span>
@@ -39,7 +39,7 @@ const OfflineBanner: React.FC = () => {
             <div
                 role="status"
                 aria-live="polite"
-                className="bg-sky-500 text-white px-4 py-2 text-xs font-bold flex items-center justify-center gap-2 shadow-md sticky top-0 z-50 animate-slide-down"
+                className="bg-sky-500 text-white px-4 pt-safe-2 pb-2 text-xs font-bold flex items-center justify-center gap-2 shadow-md sticky top-0 z-50 animate-slide-down"
             >
                 <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
                 <span>Conexão restabelecida! Sincronizando {pendingCount} treino(s)...</span>
@@ -53,7 +53,7 @@ const OfflineBanner: React.FC = () => {
             <div
                 role="status"
                 aria-live="polite"
-                className="bg-emerald-600 text-white px-4 py-2 text-xs font-bold flex items-center justify-between shadow-md sticky top-0 z-50 animate-slide-down"
+                className="bg-emerald-600 text-white px-4 pt-safe-2 pb-2 text-xs font-bold flex items-center justify-between shadow-md sticky top-0 z-50 animate-slide-down"
             >
                 <div className="flex items-center gap-2">
                     <span className="material-symbols-rounded text-base" aria-hidden="true">cloud_sync</span>

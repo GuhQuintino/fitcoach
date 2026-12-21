@@ -159,7 +159,7 @@
     scroll-behavior: smooth;
     overscroll-behavior-y: contain;
     touch-action: manipulation;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   body {
@@ -167,7 +167,7 @@
     background-color: var(--color-background-light, #FFFFFF);
     color: var(--color-text-primary-light, #0F172A);
     touch-action: manipulation;
-    overflow-x: hidden;
+    overflow-x: clip;
     position: relative;
     width: 100%;
   }
@@ -209,6 +209,18 @@
 
   .pt-safe {
     padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .pt-safe-2 {
+    padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  }
+
+  .pt-safe-3 {
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  }
+
+  .pt-safe-4 {
+    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
   }
 
   /* Material Symbols */
