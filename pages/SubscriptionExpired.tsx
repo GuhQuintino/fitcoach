@@ -1,22 +1,42 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabaseClient';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Navigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import { formatToWhatsappUrl } from '../utils/phoneUtils';
 import { formatDateBR } from '../utils/dateTime';
+import { getAccessBlockReason, getDefaultHomeRoute } from '../utils/accessControl';
 
 const SubscriptionExpired: React.FC = () => {
-    const { role, expiresAt, coachExpiresAt, signOut, user } = useAuth();
+    const {
+        role,
+        status,
+        expiresAt,
+        coachExpiresAt,
+        loading: authLoading,
+        signOut,
+        refreshProfile,
+        user
+    } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
-    const isCoachBlock = (location.state as any)?.coachExpired;
+
+    const blockReason = getAccessBlockReason({ role, status, expiresAt, coachExpiresAt });
+    const isCoachBlock =
+        blockReason === 'coach_expired' ||
+        (blockReason !== 'expired' && Boolean((location.state as any)?.coachExpired));
 
     const [coachPhone, setCoachPhone] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
+    const [checkingAccess, setCheckingAccess] = useState(false);
 
     const ADMIN_WHATSAPP = '5511992616777';
 
     useEffect(() => {
+        if (blockReason === null || blockReason === 'pending') {
+            return;
+        }
+
         const fetchCoachPhone = async () => {
             if (role === 'student' && user) {
                 try {
@@ -47,7 +67,61 @@ const SubscriptionExpired: React.FC = () => {
         };
 
         fetchCoachPhone();
-    }, [role, user]);
+    }, [role, user, blockReason]);
+
+    // Listener em tempo real para liberar o acesso automaticamente assim que o plano for renovado
+    useEffect(() => {
+        if (!user?.id || (role !== 'student' && role !== 'coach')) return;
+        if (blockReason !== 'expired' && blockReason !== 'coach_expired') return;
+
+        const targetTable = role === 'student' ? 'students_data' : 'coaches_data';
+        const channel = supabase
+            .channel(`subscription_renewal_${user.id}`)
+            .on(
+                'postgres_changes',
+                {
+                    event: 'UPDATE',
+                    schema: 'public',
+                    table: targetTable,
+                    filter: `id=eq.${user.id}`
+                },
+                () => {
+                    refreshProfile();
+                }
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [user?.id, role, blockReason, refreshProfile]);
+
+    // Se o acesso já estiver válido (ex: plano renovado ou abertura com hash salvo), sai imediatamente da tela de bloqueio
+    if (!authLoading && blockReason === null && role) {
+        return <Navigate to={getDefaultHomeRoute(role)} replace />;
+    }
+
+    if (!authLoading && blockReason === 'pending') {
+        return <Navigate to="/waiting-approval" replace />;
+    }
+
+    const handleCheckAccess = async () => {
+        setCheckingAccess(true);
+        try {
+            const result = await refreshProfile();
+            if (!result.synced) {
+                toast.error('Não foi possível verificar sua assinatura agora. Confira sua conexão e tente novamente.');
+            } else if (result.blockReason === null) {
+                toast.success('Acesso liberado! Redirecionando...');
+            } else {
+                toast('Seu acesso ainda consta como vencido. Se acabou de renovar, aguarde alguns instantes ou avise seu treinador.', {
+                    icon: '🔄'
+                });
+            }
+        } finally {
+            setCheckingAccess(false);
+        }
+    };
 
     const handleSignOut = async () => {
         await signOut();
@@ -84,7 +158,7 @@ const SubscriptionExpired: React.FC = () => {
                     <strong className="text-slate-900 dark:text-slate-200">{formattedDate}</strong>.
                 </p>
 
-                <div className="p-5 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 mb-8">
+                <div className="p-5 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 mb-6">
                     <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
                         {isCoachBlock
                             ? `Para continuar seus treinos, entre em contato com ${contactName} para que ele possa regularizar a assinatura da plataforma.`
@@ -123,6 +197,22 @@ const SubscriptionExpired: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col gap-2">
+                    <button
+                        type="button"
+                        onClick={handleCheckAccess}
+                        disabled={checkingAccess}
+                        aria-label="Verificar novamente se o acesso já foi renovado"
+                        className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-slate-100 dark:bg-slate-700/60 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                    >
+                        <span
+                            className={`material-symbols-rounded text-base ${checkingAccess ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                        >
+                            refresh
+                        </span>
+                        {checkingAccess ? 'Verificando acesso...' : 'Já renovei? Verificar acesso'}
+                    </button>
+
                     <button
                         type="button"
                         onClick={handleSignOut}

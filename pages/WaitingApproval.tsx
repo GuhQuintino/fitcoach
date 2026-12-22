@@ -1,20 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabaseClient';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Navigate } from 'react-router-dom';
 import { formatToWhatsappUrl } from '../utils/phoneUtils';
 import { getFirstName } from '../utils/textUtils';
+import { getAccessBlockReason, getDefaultHomeRoute } from '../utils/accessControl';
 
 const WaitingApproval: React.FC = () => {
-    const { signOut, role, user } = useAuth();
+    const {
+        signOut,
+        refreshProfile,
+        role,
+        status,
+        expiresAt,
+        coachExpiresAt,
+        loading: authLoading,
+        user
+    } = useAuth();
     const navigate = useNavigate();
     const [contactPhone, setContactPhone] = useState<string | null>(null);
     const [contactName, setContactName] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
 
+    const blockReason = getAccessBlockReason({ role, status, expiresAt, coachExpiresAt });
+
     const ADMIN_WHATSAPP = '5511992616777';
 
     useEffect(() => {
+        if (blockReason !== 'pending') return;
+
         const fetchContactInfo = async () => {
             if (!user) return;
 
@@ -52,11 +66,11 @@ const WaitingApproval: React.FC = () => {
         };
 
         fetchContactInfo();
-    }, [role, user]);
+    }, [role, user, blockReason]);
 
     // Listener para atualização automática quando aprovado
     useEffect(() => {
-        if (!user) return;
+        if (!user || blockReason !== 'pending') return;
 
         const channel = supabase
             .channel('approval_status')
@@ -68,10 +82,10 @@ const WaitingApproval: React.FC = () => {
                     table: 'profiles',
                     filter: `id=eq.${user.id}`
                 },
-                (payload: any) => {
+                async (payload: any) => {
                     if (payload.new.status === 'active') {
-                        // Forçar reload completo para atualizar AuthContext
-                        window.location.href = role === 'coach' ? '/#/coach/dashboard' : '/#/student/dashboard';
+                        await refreshProfile();
+                        navigate(getDefaultHomeRoute(role), { replace: true });
                     }
                 }
             )
@@ -80,7 +94,22 @@ const WaitingApproval: React.FC = () => {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [user, role, navigate]);
+    }, [user, role, blockReason, refreshProfile, navigate]);
+
+    // Se a conta já foi aprovada (ou redirecionada por cache antigo), sai imediatamente da tela de espera
+    if (!authLoading && blockReason === null && role) {
+        return <Navigate to={getDefaultHomeRoute(role)} replace />;
+    }
+
+    if (!authLoading && (blockReason === 'expired' || blockReason === 'coach_expired')) {
+        return (
+            <Navigate
+                to="/subscription-expired"
+                replace
+                state={blockReason === 'coach_expired' ? { coachExpired: true } : undefined}
+            />
+        );
+    }
 
     const handleSignOut = async () => {
         await signOut();

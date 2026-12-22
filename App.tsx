@@ -6,6 +6,7 @@ import LoadingScreen from './components/shared/LoadingScreen';
 import ErrorBoundary from './components/shared/ErrorBoundary';
 import { Toaster } from 'react-hot-toast';
 import { StudentTutorialSurface } from './components/student/StudentTutorial';
+import { getAccessBlockReason, getDefaultHomeRoute } from './utils/accessControl';
 
 // Auth Pages
 const Login = lazy(() => import('./pages/Login'));
@@ -53,26 +54,20 @@ const RequireAuth: React.FC<{ children: React.ReactNode; allowedRole?: 'coach' |
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
 
-    if (status === 'pending' && role !== 'admin') {
+    const blockReason = getAccessBlockReason({ role, status, expiresAt, coachExpiresAt });
+
+    if (blockReason === 'pending') {
         if (location.pathname === '/waiting-approval') return <>{children}</>;
         return <Navigate to="/waiting-approval" replace />;
     }
 
-    if (!skipExpirationCheck && expiresAt && role !== 'admin') {
-        const graceDate = new Date(expiresAt);
-        graceDate.setDate(graceDate.getDate() + 1); // 1 day grace period
-        if (new Date() > graceDate) {
-            return <Navigate to="/subscription-expired" replace />;
-        }
+    if (!skipExpirationCheck && blockReason === 'expired') {
+        return <Navigate to="/subscription-expired" replace />;
     }
 
     // Cascading Lock: Check if Coach is expired
-    if (!skipExpirationCheck && role === 'student' && coachExpiresAt) {
-        const coachGraceDate = new Date(coachExpiresAt);
-        coachGraceDate.setDate(coachGraceDate.getDate() + 1);
-        if (new Date() > coachGraceDate) {
-            return <Navigate to="/subscription-expired" replace state={{ coachExpired: true }} />;
-        }
+    if (!skipExpirationCheck && blockReason === 'coach_expired') {
+        return <Navigate to="/subscription-expired" replace state={{ coachExpired: true }} />;
     }
 
     // Admin tem acesso a tudo (Coach e Student)
@@ -83,7 +78,7 @@ const RequireAuth: React.FC<{ children: React.ReactNode; allowedRole?: 'coach' |
         }
 
         // Redirecionar para o dashboard correto se tentar acessar rota não autorizada
-        return <Navigate to={role === 'coach' ? '/coach/dashboard' : '/student/dashboard'} replace />;
+        return <Navigate to={getDefaultHomeRoute(role)} replace />;
     }
 
     return <>{children}</>;
@@ -95,22 +90,14 @@ const AuthenticatedRedirect = () => {
     if (loading) return <LoadingScreen />;
 
     if (session) {
-        if (role === 'admin') return <Navigate to="/coach/dashboard" replace />;
-        if (status === 'pending') return <Navigate to="/waiting-approval" replace />;
-
-        if (expiresAt) {
-            const graceDate = new Date(expiresAt);
-            graceDate.setDate(graceDate.getDate() + 1);
-            if (new Date() > graceDate) return <Navigate to="/subscription-expired" replace />;
+        const blockReason = getAccessBlockReason({ role, status, expiresAt, coachExpiresAt });
+        if (blockReason === 'pending') return <Navigate to="/waiting-approval" replace />;
+        if (blockReason === 'expired') return <Navigate to="/subscription-expired" replace />;
+        if (blockReason === 'coach_expired') {
+            return <Navigate to="/subscription-expired" replace state={{ coachExpired: true }} />;
         }
 
-        if (role === 'student' && coachExpiresAt) {
-            const coachGraceDate = new Date(coachExpiresAt);
-            coachGraceDate.setDate(coachGraceDate.getDate() + 1);
-            if (new Date() > coachGraceDate) return <Navigate to="/subscription-expired" replace state={{ coachExpired: true }} />;
-        }
-
-        return <Navigate to={role === 'coach' ? '/coach/dashboard' : '/student/dashboard'} replace />;
+        return <Navigate to={getDefaultHomeRoute(role)} replace />;
     }
 
     return <Navigate to="/login" replace />;
