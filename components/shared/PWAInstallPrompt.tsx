@@ -28,7 +28,7 @@ const PWAInstallPrompt: React.FC = () => {
             // Ignora falhas de acesso ao storage
         }
 
-        if (info.isIOS) {
+        if (info.isIOS || info.isAndroid) {
             setShowBanner(true);
         }
 
@@ -69,9 +69,20 @@ const PWAInstallPrompt: React.FC = () => {
 
     if (!showBanner) return null;
 
-    const iosSubtitle = browserInfo.needsOpenInSafari
-        ? 'Abra no Safari para instalar — toque em Ver vídeo para o passo a passo.'
-        : 'Toque em ••• → Compartilhar → "Adicionar à Tela de Início".';
+    const subtitle = browserInfo.isIOS
+        ? browserInfo.needsOpenInSafari
+            ? 'Abra no Safari para instalar — toque em Ver vídeo para o passo a passo.'
+            : 'Toque em ••• → Compartilhar → "Adicionar à Tela de Início".'
+        : browserInfo.isAndroid
+          ? deferredPrompt
+              ? 'Acesso rápido com suporte a notificações e offline.'
+              : browserInfo.needsOpenInChrome
+                ? 'Abra no Chrome para instalar — toque em Ver vídeo para o passo a passo.'
+                : 'Toque em ⋮ → "Instalar app" ou veja o passo a passo em vídeo.'
+          : 'Acesso rápido com suporte a notificações e offline.';
+
+    const videoPlatform = browserInfo.isAndroid ? 'android' : 'ios';
+    const showVideoButton = browserInfo.isIOS || (browserInfo.isAndroid && !deferredPrompt);
 
     return (
         <>
@@ -96,15 +107,13 @@ const PWAInstallPrompt: React.FC = () => {
                                 Instalar FitCoach Pro
                             </h3>
                             <p className="text-slate-200 text-[11px] leading-snug mt-0.5 line-clamp-2">
-                                {browserInfo.isIOS
-                                    ? iosSubtitle
-                                    : 'Acesso rápido com suporte a notificações e offline.'}
+                                {subtitle}
                             </p>
                         </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                        {browserInfo.isAndroid && (
+                        {browserInfo.isAndroid && deferredPrompt && (
                             <button
                                 type="button"
                                 onClick={handleInstallClick}
@@ -115,11 +124,11 @@ const PWAInstallPrompt: React.FC = () => {
                             </button>
                         )}
 
-                        {browserInfo.isIOS && (
+                        {showVideoButton && (
                             <button
                                 type="button"
                                 onClick={() => setIsVideoOpen(true)}
-                                aria-label="Assistir vídeo de como instalar no iPhone"
+                                aria-label={`Assistir vídeo de como instalar no ${videoPlatform === 'android' ? 'Android' : 'iPhone'}`}
                                 className="min-h-[44px] bg-primary hover:bg-sky-400 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-md shadow-primary/30 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 motion-reduce:transition-none whitespace-nowrap"
                             >
                                 <span className="material-symbols-rounded text-base" aria-hidden="true">
@@ -148,6 +157,7 @@ const PWAInstallPrompt: React.FC = () => {
                 isOpen={isVideoOpen}
                 onClose={() => setIsVideoOpen(false)}
                 browserInfo={browserInfo}
+                platform={videoPlatform}
             />
         </>
     );

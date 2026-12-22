@@ -13,6 +13,10 @@ export interface PwaBrowserInfo {
     isIOSSafari: boolean;
     iosBrowserKind: IosBrowserKind;
     needsOpenInSafari: boolean;
+    isNonChromeAndroidBrowser: boolean;
+    nonChromeAndroidBrowserName: string | null;
+    isAndroidChrome: boolean;
+    needsOpenInChrome: boolean;
 }
 
 export interface BrowserDetectionOptions {
@@ -38,6 +42,17 @@ const NON_SAFARI_IOS_BROWSER_PATTERNS: ReadonlyArray<{ name: string; pattern: Re
     { name: 'DuckDuckGo', pattern: /duckduckgo/i },
     { name: 'Brave', pattern: /\bbrave\b/i },
     { name: 'Google', pattern: /\bgsa\//i },
+];
+
+const NON_CHROME_ANDROID_BROWSER_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
+    { name: 'Samsung Internet', pattern: /samsungbrowser/i },
+    { name: 'Edge', pattern: /edga\//i },
+    { name: 'Opera', pattern: /\bopr\/|opera/i },
+    { name: 'Firefox', pattern: /firefox\//i },
+    { name: 'UC Browser', pattern: /ucbrowser/i },
+    { name: 'Mi Browser', pattern: /miuibrowser|xiaomi/i },
+    { name: 'DuckDuckGo', pattern: /duckduckgo/i },
+    { name: 'Yandex', pattern: /yabrowser/i },
 ];
 
 export function isIOSUserAgent(userAgent: string, maxTouchPoints = 0): boolean {
@@ -73,6 +88,16 @@ export function detectNonSafariIOSBrowserName(userAgent: string): string | null 
     return null;
 }
 
+export function detectNonChromeAndroidBrowserName(userAgent: string): string | null {
+    if (!userAgent) return null;
+    for (const entry of NON_CHROME_ANDROID_BROWSER_PATTERNS) {
+        if (entry.pattern.test(userAgent)) {
+            return entry.name;
+        }
+    }
+    return null;
+}
+
 export function isIOSSafariUserAgent(
     userAgent: string,
     options: BrowserDetectionOptions = {}
@@ -83,6 +108,19 @@ export function isIOSSafariUserAgent(
     if (detectNonSafariIOSBrowserName(userAgent)) return false;
     if (isStandalone) return true;
     return /safari/i.test(userAgent);
+}
+
+export function isAndroidChromeUserAgent(
+    userAgent: string,
+    options: Pick<BrowserDetectionOptions, 'isStandalone'> = {}
+): boolean {
+    const { isStandalone = false } = options;
+    if (!/android/i.test(userAgent)) return false;
+    if (detectInAppBrowserName(userAgent)) return false;
+    if (detectNonChromeAndroidBrowserName(userAgent)) return false;
+    if (!isStandalone && /\bwv\b/i.test(userAgent)) return false;
+    if (isStandalone) return true;
+    return /chrome\//i.test(userAgent);
 }
 
 export function getPwaBrowserInfo(
@@ -99,6 +137,11 @@ export function getPwaBrowserInfo(
     const nonSafariIOSBrowserName = isIOS ? detectNonSafariIOSBrowserName(userAgent) : null;
     const isNonSafariIOSBrowser = Boolean(nonSafariIOSBrowserName);
 
+    const nonChromeAndroidBrowserName = isAndroid
+        ? detectNonChromeAndroidBrowserName(userAgent)
+        : null;
+    const isNonChromeAndroidBrowser = Boolean(nonChromeAndroidBrowserName);
+
     // On iOS, embedded WKWebView browsers (including some WhatsApp/in-app containers)
     // expose AppleWebKit without a Safari/ token while not in standalone mode.
     const isGenericIOSWebView =
@@ -109,7 +152,17 @@ export function getPwaBrowserInfo(
         /applewebkit/i.test(userAgent) &&
         !/safari/i.test(userAgent);
 
-    const inAppBrowserName = explicitInAppName ?? (isGenericIOSWebView ? 'navegador interno' : null);
+    // On Android, embedded WebViews include the `; wv)` token in their UA string.
+    const isGenericAndroidWebView =
+        isAndroid &&
+        !isStandalone &&
+        !explicitInAppName &&
+        !isNonChromeAndroidBrowser &&
+        /\bwv\b/i.test(userAgent);
+
+    const inAppBrowserName =
+        explicitInAppName ??
+        (isGenericIOSWebView || isGenericAndroidWebView ? 'navegador interno' : null);
     const isInAppBrowser = Boolean(inAppBrowserName);
 
     const isIOSSafari =
@@ -117,6 +170,12 @@ export function getPwaBrowserInfo(
         !isInAppBrowser &&
         !isNonSafariIOSBrowser &&
         (isStandalone || /safari/i.test(userAgent));
+
+    const isAndroidChrome =
+        isAndroid &&
+        !isInAppBrowser &&
+        !isNonChromeAndroidBrowser &&
+        (isStandalone || /chrome\//i.test(userAgent));
 
     let iosBrowserKind: IosBrowserKind = 'non-ios';
     if (isIOS) {
@@ -132,6 +191,7 @@ export function getPwaBrowserInfo(
     }
 
     const needsOpenInSafari = isIOS && !isStandalone && !isIOSSafari;
+    const needsOpenInChrome = isAndroid && !isStandalone && !isAndroidChrome;
 
     return {
         platform,
@@ -145,6 +205,10 @@ export function getPwaBrowserInfo(
         isIOSSafari,
         iosBrowserKind,
         needsOpenInSafari,
+        isNonChromeAndroidBrowser,
+        nonChromeAndroidBrowserName,
+        isAndroidChrome,
+        needsOpenInChrome,
     };
 }
 
@@ -178,7 +242,7 @@ export async function copyTextWithFallback(text: string): Promise<boolean> {
             await window.navigator.clipboard.writeText(text);
             return true;
         } catch {
-            // Fall through to execCommand fallback for restricted iOS WebViews
+            // Fall through to execCommand fallback for restricted WebViews
         }
     }
 

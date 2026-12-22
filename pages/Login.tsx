@@ -299,13 +299,13 @@ const Login: React.FC = () => {
                 </div>
             )}
 
-            {browserInfo.isIOS && !browserInfo.isStandalone && (
+            {(browserInfo.isIOS || browserInfo.isAndroid) && !browserInfo.isStandalone && (
                 <button
                     type="button"
                     onClick={() => setIsInstallVideoOpen(true)}
-                    aria-label="Assistir vídeo de como instalar o FitCoach Pro no iPhone"
+                    aria-label={`Assistir vídeo de como instalar o FitCoach Pro no ${browserInfo.isAndroid ? 'Android' : 'iPhone'}`}
                     className={`mt-5 w-full max-w-sm min-h-[44px] px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] border shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                        browserInfo.needsOpenInSafari
+                        browserInfo.needsOpenInSafari || browserInfo.needsOpenInChrome
                             ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-700/60 hover:bg-amber-100/80 dark:hover:bg-amber-950/60'
                             : 'bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:border-primary/40 hover:text-primary'
                     }`}
@@ -314,9 +314,13 @@ const Login: React.FC = () => {
                         play_circle
                     </span>
                     <span>
-                        {browserInfo.needsOpenInSafari
-                            ? 'Abriu fora do Safari? Ver como instalar no iPhone'
-                            : 'Como instalar o app no iPhone (40s)'}
+                        {browserInfo.isAndroid
+                            ? browserInfo.needsOpenInChrome
+                                ? 'Abriu fora do Chrome? Ver como instalar no Android'
+                                : 'Como instalar o app no Android (40s)'
+                            : browserInfo.needsOpenInSafari
+                              ? 'Abriu fora do Safari? Ver como instalar no iPhone'
+                              : 'Como instalar o app no iPhone (40s)'}
                     </span>
                 </button>
             )}
@@ -325,6 +329,7 @@ const Login: React.FC = () => {
                 isOpen={isInstallVideoOpen}
                 onClose={() => setIsInstallVideoOpen(false)}
                 browserInfo={browserInfo}
+                platform={browserInfo.isAndroid ? 'android' : 'ios'}
             />
 
             <p className="mt-8 text-xs text-slate-600 dark:text-slate-400 font-bold uppercase tracking-widest tabular-nums">

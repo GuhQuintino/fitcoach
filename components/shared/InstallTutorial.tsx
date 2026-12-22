@@ -95,15 +95,15 @@ const InstallTutorial: React.FC = () => {
         android: [
             {
                 icon: 'more_vert',
-                text: 'Toque nos três pontos no canto superior direito do Chrome.',
+                text: 'Na barra superior do Chrome, toque nos três pontos "⋮" no canto superior direito.',
             },
             {
                 icon: 'install_mobile',
-                text: 'Selecione "Instalar aplicativo" ou "Adicionar à tela inicial".',
+                text: 'Toque em "Instalar app" ou "Adicionar à tela inicial".',
             },
             {
                 icon: 'add_to_home_screen',
-                text: 'Confirme em "Instalar" e o ícone aparecerá na sua tela.',
+                text: 'Confirme em "Instalar" e o ícone aparecerá na sua tela inicial.',
             },
         ],
         ios: [
@@ -123,6 +123,17 @@ const InstallTutorial: React.FC = () => {
     };
 
     const currentSteps = selectedPlatform === 'ios' ? steps.ios : steps.android;
+    const showNonTargetBrowserWarning =
+        (selectedPlatform === 'ios' && browserInfo.needsOpenInSafari) ||
+        (selectedPlatform === 'android' && browserInfo.needsOpenInChrome);
+    const targetBrowserLabel = selectedPlatform === 'ios' ? 'Safari' : 'Chrome';
+    const selectedDeviceLabel = selectedPlatform === 'ios' ? 'iPhone' : 'Android';
+
+    const triggerSubtitle = browserInfo.isIOS
+        ? 'Tutorial + Vídeo para iPhone'
+        : browserInfo.isAndroid
+          ? 'Tutorial + Vídeo para Android'
+          : 'Tutorial + Vídeo de Instalação';
 
     return (
         <>
@@ -144,7 +155,7 @@ const InstallTutorial: React.FC = () => {
                             Baixar Aplicativo
                         </span>
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
-                            {browserInfo.isIOS ? 'Tutorial + Vídeo para iPhone' : 'Tutorial de Instalação'}
+                            {triggerSubtitle}
                         </span>
                     </div>
                 </div>
@@ -188,9 +199,7 @@ const InstallTutorial: React.FC = () => {
                                             Instalar App
                                         </h3>
                                         <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest">
-                                            {selectedPlatform === 'ios'
-                                                ? 'Passos para iPhone'
-                                                : 'Passos para Android'}
+                                            Passos para {selectedDeviceLabel}
                                         </p>
                                     </div>
                                 </div>
@@ -247,65 +256,63 @@ const InstallTutorial: React.FC = () => {
                                 </button>
                             </div>
 
-                            {/* iOS Video CTA & Non-Safari Warning */}
-                            {selectedPlatform === 'ios' && (
-                                <div className="mb-6 space-y-3">
-                                    {browserInfo.needsOpenInSafari && (
-                                        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 space-y-2.5">
-                                            <div className="flex items-start gap-2.5">
-                                                <span
-                                                    className="material-symbols-rounded text-amber-600 dark:text-amber-400 text-lg shrink-0 mt-0.5"
-                                                    aria-hidden="true"
-                                                >
-                                                    warning
-                                                </span>
-                                                <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 leading-snug">
-                                                    Você abriu fora do Safari. Copie o link e abra no
-                                                    Safari para instalar.
-                                                </p>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={handleCopyLink}
-                                                className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                                            >
-                                                <span
-                                                    className="material-symbols-rounded text-base"
-                                                    aria-hidden="true"
-                                                >
-                                                    {copied ? 'check_circle' : 'content_copy'}
-                                                </span>
-                                                <span>{copied ? 'Link copiado!' : 'Copiar link'}</span>
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsVideoOpen(true)}
-                                        aria-label="Assistir vídeo passo a passo de instalação no iPhone"
-                                        className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-primary/10 dark:bg-primary/15 hover:bg-primary/15 dark:hover:bg-primary/25 border border-primary/25 text-primary dark:text-sky-300 font-bold text-sm flex items-center justify-between gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                    >
-                                        <span className="flex items-center gap-2.5 min-w-0">
+                            {/* Video CTA & Non-Target Browser Warning (iPhone & Android) */}
+                            <div className="mb-6 space-y-3">
+                                {showNonTargetBrowserWarning && (
+                                    <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 space-y-2.5">
+                                        <div className="flex items-start gap-2.5">
                                             <span
-                                                className="material-symbols-rounded text-xl shrink-0"
+                                                className="material-symbols-rounded text-amber-600 dark:text-amber-400 text-lg shrink-0 mt-0.5"
                                                 aria-hidden="true"
                                             >
-                                                play_circle
+                                                warning
                                             </span>
-                                            <span className="truncate">
-                                                Assistir vídeo passo a passo (40s)
+                                            <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 leading-snug">
+                                                Você abriu fora do {targetBrowserLabel}. Copie o link e
+                                                abra no {targetBrowserLabel} para instalar.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={handleCopyLink}
+                                            className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                                        >
+                                            <span
+                                                className="material-symbols-rounded text-base"
+                                                aria-hidden="true"
+                                            >
+                                                {copied ? 'check_circle' : 'content_copy'}
                                             </span>
-                                        </span>
+                                            <span>{copied ? 'Link copiado!' : 'Copiar link'}</span>
+                                        </button>
+                                    </div>
+                                )}
+
+                                <button
+                                    type="button"
+                                    onClick={() => setIsVideoOpen(true)}
+                                    aria-label={`Assistir vídeo passo a passo de instalação no ${selectedDeviceLabel}`}
+                                    className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-primary/10 dark:bg-primary/15 hover:bg-primary/15 dark:hover:bg-primary/25 border border-primary/25 text-primary dark:text-sky-300 font-bold text-sm flex items-center justify-between gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    <span className="flex items-center gap-2.5 min-w-0">
                                         <span
-                                            className="material-symbols-rounded text-lg shrink-0"
+                                            className="material-symbols-rounded text-xl shrink-0"
                                             aria-hidden="true"
                                         >
-                                            chevron_right
+                                            play_circle
                                         </span>
-                                    </button>
-                                </div>
-                            )}
+                                        <span className="truncate">
+                                            Assistir vídeo passo a passo (40s)
+                                        </span>
+                                    </span>
+                                    <span
+                                        className="material-symbols-rounded text-lg shrink-0"
+                                        aria-hidden="true"
+                                    >
+                                        chevron_right
+                                    </span>
+                                </button>
+                            </div>
 
                             <div className="space-y-5">
                                 {currentSteps.map((step, index) => (
@@ -365,6 +372,7 @@ const InstallTutorial: React.FC = () => {
                 isOpen={isVideoOpen}
                 onClose={() => setIsVideoOpen(false)}
                 browserInfo={browserInfo}
+                platform={selectedPlatform}
             />
         </>
     );

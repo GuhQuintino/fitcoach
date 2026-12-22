@@ -7,11 +7,16 @@ import {
 
 export const IOS_INSTALL_VIDEO_SRC = '/videos/tutorial-instalar-iphone.mp4';
 export const IOS_INSTALL_SAFARI_CHAPTER_SECONDS = 14.0;
+export const ANDROID_INSTALL_VIDEO_SRC = '/videos/tutorial-instalar-android.mp4';
+export const ANDROID_INSTALL_CHROME_CHAPTER_SECONDS = 14.0;
+
+export type InstallVideoPlatform = 'ios' | 'android';
 
 interface InstallVideoModalProps {
     isOpen: boolean;
     onClose: () => void;
     browserInfo?: PwaBrowserInfo;
+    platform?: InstallVideoPlatform;
 }
 
 const formatChapterTime = (seconds: number): string => {
@@ -24,26 +29,44 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
     isOpen,
     onClose,
     browserInfo: browserInfoProp,
+    platform: platformProp,
 }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const closeButtonRef = useRef<HTMLButtonElement>(null);
     const [copied, setCopied] = useState(false);
-    const [activeChapter, setActiveChapter] = useState<'start' | 'safari'>('start');
+    const [activeChapter, setActiveChapter] = useState<'start' | 'browser'>('start');
 
     const browserInfo = useMemo(
         () => browserInfoProp ?? getCurrentPwaBrowserInfo(),
         [browserInfoProp]
     );
 
-    const appUrl = useMemo(() => {
-        if (typeof window === 'undefined') return 'https://fitcoach-five.vercel.app';
-        return window.location.origin;
-    }, []);
+    const videoPlatform: InstallVideoPlatform =
+        platformProp ?? (browserInfo.isAndroid ? 'android' : 'ios');
+    const isAndroidVideo = videoPlatform === 'android';
+
+    const videoSrc = isAndroidVideo ? ANDROID_INSTALL_VIDEO_SRC : IOS_INSTALL_VIDEO_SRC;
+    const browserChapterSeconds = isAndroidVideo
+        ? ANDROID_INSTALL_CHROME_CHAPTER_SECONDS
+        : IOS_INSTALL_SAFARI_CHAPTER_SECONDS;
+    const targetBrowserName = isAndroidVideo ? 'Chrome' : 'Safari';
+    const deviceLabel = isAndroidVideo ? 'Android' : 'iPhone';
+
+    const needsExternalBrowserWarning = isAndroidVideo
+        ? browserInfo.needsOpenInChrome
+        : browserInfo.needsOpenInSafari;
 
     const externalBrowserLabel =
         browserInfo.inAppBrowserName && browserInfo.inAppBrowserName !== 'navegador interno'
             ? browserInfo.inAppBrowserName
-            : browserInfo.nonSafariIOSBrowserName;
+            : isAndroidVideo
+              ? browserInfo.nonChromeAndroidBrowserName
+              : browserInfo.nonSafariIOSBrowserName;
+
+    const appUrl = useMemo(() => {
+        if (typeof window === 'undefined') return 'https://fitcoach-five.vercel.app';
+        return window.location.origin;
+    }, []);
 
     useEffect(() => {
         if (!isOpen) {
@@ -60,6 +83,8 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
             setCopied(false);
             return;
         }
+
+        setActiveChapter('start');
 
         const focusTimer = setTimeout(() => {
             closeButtonRef.current?.focus();
@@ -86,7 +111,7 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                 }
             }
         };
-    }, [isOpen, onClose]);
+    }, [isOpen, onClose, videoPlatform]);
 
     const handleCopyLink = async () => {
         const ok = await copyTextWithFallback(appUrl);
@@ -96,8 +121,8 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
         }
     };
 
-    const handleJumpToChapter = (chapter: 'start' | 'safari') => {
-        const targetTime = chapter === 'safari' ? IOS_INSTALL_SAFARI_CHAPTER_SECONDS : 0;
+    const handleJumpToChapter = (chapter: 'start' | 'browser') => {
+        const targetTime = chapter === 'browser' ? browserChapterSeconds : 0;
         setActiveChapter(chapter);
         const video = videoRef.current;
         if (!video) return;
@@ -129,7 +154,7 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
         const video = videoRef.current;
         if (!video) return;
         const nextChapter =
-            video.currentTime >= IOS_INSTALL_SAFARI_CHAPTER_SECONDS - 0.5 ? 'safari' : 'start';
+            video.currentTime >= browserChapterSeconds - 0.5 ? 'browser' : 'start';
         if (nextChapter !== activeChapter) {
             setActiveChapter(nextChapter);
         }
@@ -163,7 +188,7 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                                 id="install-video-modal-title"
                                 className="font-display text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate"
                             >
-                                Como instalar no iPhone
+                                Como instalar no {deviceLabel}
                             </h3>
                             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                                 Vídeo rápido passo a passo (40s)
@@ -175,7 +200,7 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                         ref={closeButtonRef}
                         type="button"
                         onClick={onClose}
-                        aria-label="Fechar vídeo tutorial de instalação no iPhone"
+                        aria-label={`Fechar vídeo tutorial de instalação no ${deviceLabel}`}
                         className="min-w-[44px] min-h-[44px] p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
                     >
                         <span className="material-symbols-rounded" aria-hidden="true">
@@ -184,8 +209,8 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                     </button>
                 </div>
 
-                {/* Smart In-App / Non-Safari iOS Warning Banner */}
-                {browserInfo.needsOpenInSafari && (
+                {/* Smart In-App / Non-Target Browser Warning Banner */}
+                {needsExternalBrowserWarning && (
                     <div
                         role="status"
                         className="mb-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 flex flex-col gap-2.5"
@@ -198,9 +223,9 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                                 warning
                             </span>
                             <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 leading-snug">
-                                Você abriu fora do Safari
+                                Você abriu fora do {targetBrowserName}
                                 {externalBrowserLabel ? ` (${externalBrowserLabel})` : ''}. Copie o
-                                link abaixo e abra no Safari!
+                                link abaixo e abra no {targetBrowserName}!
                             </p>
                         </div>
                         <button
@@ -219,13 +244,14 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                 {/* 9:16 Responsive Mobile-First Video Player */}
                 <div className="max-h-[62vh] sm:max-h-[68vh] aspect-[9/16] mx-auto rounded-2xl overflow-hidden bg-slate-950 shadow-xl border border-slate-200/20 dark:border-slate-700/60">
                     <video
+                        key={videoSrc}
                         ref={videoRef}
-                        src={IOS_INSTALL_VIDEO_SRC}
+                        src={videoSrc}
                         controls
                         playsInline
                         preload="metadata"
                         onTimeUpdate={handleTimeUpdate}
-                        aria-label="Vídeo tutorial de como instalar o FitCoach Pro no iPhone pelo Safari"
+                        aria-label={`Vídeo tutorial de como instalar o FitCoach Pro no ${deviceLabel} pelo ${targetBrowserName}`}
                         className="w-full h-full object-contain bg-slate-950"
                     />
                 </div>
@@ -244,14 +270,16 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                         <span className="material-symbols-rounded text-base shrink-0" aria-hidden="true">
                             replay
                         </span>
-                        <span className="truncate">Do início: WhatsApp → Safari (0:00)</span>
+                        <span className="truncate">
+                            Do início: WhatsApp → {targetBrowserName} (0:00)
+                        </span>
                     </button>
 
                     <button
                         type="button"
-                        onClick={() => handleJumpToChapter('safari')}
+                        onClick={() => handleJumpToChapter('browser')}
                         className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                            activeChapter === 'safari'
+                            activeChapter === 'browser'
                                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-600/25'
                                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200/80 dark:hover:bg-slate-700'
                         }`}
@@ -260,16 +288,16 @@ const InstallVideoModal: React.FC<InstallVideoModalProps> = ({
                             fast_forward
                         </span>
                         <span className="truncate">
-                            Já estou no Safari ({formatChapterTime(IOS_INSTALL_SAFARI_CHAPTER_SECONDS)})
+                            Já estou no {targetBrowserName} ({formatChapterTime(browserChapterSeconds)})
                         </span>
                     </button>
                 </div>
 
-                {/* Discrete Copy Link action when already in Safari / other browsers */}
-                {!browserInfo.needsOpenInSafari && (
+                {/* Discrete Copy Link action when already in target browser */}
+                {!needsExternalBrowserWarning && (
                     <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                         <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                            Precisa abrir no Safari?
+                            Precisa abrir no {targetBrowserName}?
                         </span>
                         <button
                             type="button"
