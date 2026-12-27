@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
-import { saveOfflineWorkout, OfflineWorkoutPayload } from './offlineSyncService';
+import { saveOfflineWorkout, sanitizeSetLogPayload, OfflineWorkoutPayload } from './offlineSyncService';
 import { sanitizeSetType } from './specialSetTokens';
 import { removeActiveWorkout } from './activeWorkoutStorage';
 import { extractExerciseSubstitutions } from './exerciseSubstitution';
@@ -249,9 +249,13 @@ export async function autoFinalizeWorkout(
         });
 
         if (setsToInsert.length > 0) {
+            const sanitizedSetsToInsert = setsToInsert.map(s => ({
+                workout_log_id: logData.id,
+                ...sanitizeSetLogPayload(s, realFinishedAt.toISOString())
+            }));
             const { error: setsError } = await (supabase
                 .from('set_logs') as any)
-                .insert(setsToInsert);
+                .insert(sanitizedSetsToInsert);
             if (setsError) throw setsError;
         }
 
@@ -429,7 +433,7 @@ export async function autoFinalizeWorkout(
                     effort_rating: null,
                     feedback_notes: '⚡ Treino salvo automaticamente (Offline)'
                 },
-                setLogs: setsToQueue,
+                setLogs: setsToQueue.map(s => sanitizeSetLogPayload(s, realFinishedAt.toISOString())),
                 exerciseFeedbacks: feedbacksToQueue,
                 exerciseSubstitutions: substitutionsToQueue
             };

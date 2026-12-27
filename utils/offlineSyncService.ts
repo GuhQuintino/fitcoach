@@ -118,16 +118,61 @@ function sanitizeOptionalRangeInt(value: unknown, min: number, max: number): num
     return rounded;
 }
 
-function sanitizeNonNegativeFloat(value: unknown): number {
+function sanitizeOptionalClampedFloat(value: unknown, max: number): number | null {
+    if (value === null || value === undefined || value === '') return null;
     const n = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(n) || n < 0) return 0;
-    return n;
+    if (!Number.isFinite(n) || n < 0) return null;
+    const clamped = Math.min(n, max);
+    return Math.round(clamped * 100) / 100;
 }
 
-function sanitizeNonNegativeInt(value: unknown): number {
+function sanitizeOptionalClampedInt(value: unknown, max: number): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const n = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.min(Math.round(n), max);
+}
+
+function sanitizeClampedFloat(value: unknown, max: number): number {
     const n = typeof value === 'number' ? value : Number(value);
     if (!Number.isFinite(n) || n < 0) return 0;
-    return Math.round(n);
+    const clamped = Math.min(n, max);
+    return Math.round(clamped * 100) / 100;
+}
+
+function sanitizeClampedInt(value: unknown, max: number): number {
+    const n = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(Math.round(n), max);
+}
+
+/**
+ * Sanitiza e limita todas as colunas numéricas de `set_logs` para evitar erros
+ * PostgreSQL `22003` (numeric field overflow) caso o aluno digite valores acima do limite.
+ */
+export function sanitizeSetLogPayload(
+    s: OfflineSetLog,
+    fallbackCompletedAt: string
+): Omit<OfflineSetLog, 'completed_at'> & { completed_at: string } {
+    return {
+        exercise_id: s.exercise_id,
+        set_type: sanitizeSetType(s.set_type),
+        set_order: sanitizeClampedInt(s.set_order, 999),
+        weight_kg: sanitizeClampedFloat(s.weight_kg, 999.99),
+        reps_completed: sanitizeClampedInt(s.reps_completed, 9999),
+        rpe_actual: sanitizeOptionalRangeInt(s.rpe_actual, 1, 10),
+        completed_at: s.completed_at || fallbackCompletedAt,
+        time_completed: sanitizeOptionalClampedInt(s.time_completed, 86400),
+        distance_completed: sanitizeOptionalClampedFloat(s.distance_completed, 999.99),
+        speed_actual: sanitizeOptionalClampedFloat(s.speed_actual, 99.99),
+        hiit_cycles_completed: sanitizeOptionalClampedInt(s.hiit_cycles_completed, 999),
+        group_round: sanitizeOptionalClampedInt(s.group_round, 999),
+        set_method: s.set_method || 'standard',
+        micro_set_index: sanitizeOptionalClampedInt(s.micro_set_index, 999),
+        execution_mode: s.execution_mode || 'standard',
+        tempo_used: s.tempo_used ?? null,
+        timer_mode: s.timer_mode || 'standard'
+    };
 }
 
 /**
@@ -297,23 +342,7 @@ export async function flushOfflineQueue(): Promise<{ syncedCount: number; failed
                     if (!countError && (!existingSetsCount || existingSetsCount === 0)) {
                         const setsToInsert = setLogs.map(s => ({
                             workout_log_id: logId,
-                            exercise_id: s.exercise_id,
-                            set_type: sanitizeSetType(s.set_type),
-                            set_order: sanitizeNonNegativeInt(s.set_order),
-                            weight_kg: sanitizeNonNegativeFloat(s.weight_kg),
-                            reps_completed: sanitizeNonNegativeInt(s.reps_completed),
-                            rpe_actual: sanitizeOptionalRangeInt(s.rpe_actual, 1, 10),
-                            completed_at: s.completed_at || workoutLog.finished_at,
-                            time_completed: s.time_completed ?? null,
-                            distance_completed: s.distance_completed ?? null,
-                            speed_actual: s.speed_actual ?? null,
-                            hiit_cycles_completed: s.hiit_cycles_completed ?? null,
-                            group_round: s.group_round ?? null,
-                            set_method: s.set_method || 'standard',
-                            micro_set_index: s.micro_set_index ?? null,
-                            execution_mode: s.execution_mode || 'standard',
-                            tempo_used: s.tempo_used ?? null,
-                            timer_mode: s.timer_mode || 'standard'
+                            ...sanitizeSetLogPayload(s, workoutLog.finished_at)
                         }));
 
                         const { error: setsError } = await (supabase

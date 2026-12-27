@@ -25,7 +25,7 @@ import {
 } from '../../utils/exerciseSubstitution';
 import { STUDENT_DEMO_SUBSTITUTE_CATALOG } from '../../utils/studentDemoFixtures';
 import { isWorkoutStale, autoFinalizeWorkout, SavedWorkout } from '../../utils/staleWorkoutService';
-import { saveOfflineWorkout, OfflineWorkoutPayload } from '../../utils/offlineSyncService';
+import { saveOfflineWorkout, sanitizeSetLogPayload, OfflineWorkoutPayload } from '../../utils/offlineSyncService';
 import { cacheWorkoutExecution, getCachedWorkoutExecution } from '../../utils/offlineCacheService';
 import { notifyNetworkError, notifyNetworkSuccess } from '../../utils/useOnlineStatus';
 import {
@@ -1681,9 +1681,13 @@ const WorkoutExecution: React.FC = () => {
             });
 
             if (setsToInsert.length > 0) {
+                const sanitizedSetsToInsert = setsToInsert.map(s => ({
+                    workout_log_id: logData.id,
+                    ...sanitizeSetLogPayload(s, realFinishedAt.toISOString())
+                }));
                 const { error: setsError } = await (supabase
                     .from('set_logs') as any)
-                    .insert(setsToInsert);
+                    .insert(sanitizedSetsToInsert);
 
                 if (setsError) throw setsError;
             }
@@ -1869,7 +1873,7 @@ const WorkoutExecution: React.FC = () => {
                         effort_rating: overallEffort,
                         feedback_notes: workoutComment
                     },
-                    setLogs: setsToQueue,
+                    setLogs: setsToQueue.map(s => sanitizeSetLogPayload(s, realFinishedAt.toISOString())),
                     exerciseFeedbacks: feedbacksToQueue,
                     exerciseSubstitutions: substitutionsToQueue
                 };

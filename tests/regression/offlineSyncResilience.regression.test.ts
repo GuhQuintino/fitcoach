@@ -246,4 +246,44 @@ describe('REGRESSION TEST: Offline Sync Queue Resilience', () => {
         expect(secondAttempt.failedCount).toBe(0);
         expect(getLastSyncError()).toBeNull();
     });
+
+    it('REGRESSAO DEIDISON: deve limitar campos numericos acima da precisao do Postgres (evita numeric field overflow)', async () => {
+        state.handlers.workoutLogsInsert.mockResolvedValue({ data: { id: 'log-created-5' }, error: null });
+
+        saveOfflineWorkout({
+            ...basePayload,
+            exerciseSubstitutions: [],
+            setLogs: [
+                {
+                    exercise_id: 'ex-1',
+                    set_type: 'working',
+                    set_order: 0,
+                    weight_kg: 120120,
+                    reps_completed: 101010,
+                    rpe_actual: 8,
+                    time_completed: 999999,
+                    distance_completed: 50000,
+                    speed_actual: 9999,
+                    hiit_cycles_completed: 5000,
+                    group_round: 2000,
+                    micro_set_index: 1500
+                }
+            ]
+        });
+
+        const res = await flushOfflineQueue();
+        expect(res.syncedCount).toBe(1);
+        expect(res.failedCount).toBe(0);
+        expect(getOfflineQueue()).toHaveLength(0);
+
+        const insertedSet = state.handlers.setLogsInsert.mock.calls[0][0][0];
+        expect(insertedSet.weight_kg).toBe(999.99);
+        expect(insertedSet.reps_completed).toBe(9999);
+        expect(insertedSet.time_completed).toBe(86400);
+        expect(insertedSet.distance_completed).toBe(999.99);
+        expect(insertedSet.speed_actual).toBe(99.99);
+        expect(insertedSet.hiit_cycles_completed).toBe(999);
+        expect(insertedSet.group_round).toBe(999);
+        expect(insertedSet.micro_set_index).toBe(999);
+    });
 });
