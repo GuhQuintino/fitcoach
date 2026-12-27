@@ -3,9 +3,19 @@ import { useOnlineStatus } from '../../utils/useOnlineStatus';
 import toast from 'react-hot-toast';
 
 const OfflineBanner: React.FC = () => {
-    const { isOnline, pendingCount, isSyncing, syncNow } = useOnlineStatus((synced) => {
+    const { isOnline, pendingCount, isSyncing, lastError, syncNow } = useOnlineStatus((synced) => {
         toast.success(`${synced} treino(s) sincronizado(s) com sucesso! ✅`, { id: 'offline-sync-success' });
     });
+
+    const handleManualSync = async () => {
+        const res = await syncNow();
+        if (res.failedCount > 0) {
+            toast.error(`Não foi possível enviar: ${res.errors[0] || 'tente novamente'}`, {
+                id: 'offline-sync-error',
+                duration: 6000
+            });
+        }
+    };
 
     // Se estiver online, sem treinos pendentes e não estiver sincronizando, oculta o banner
     if (isOnline && pendingCount === 0 && !isSyncing) {
@@ -57,11 +67,15 @@ const OfflineBanner: React.FC = () => {
             >
                 <div className="flex items-center gap-2">
                     <span className="material-symbols-rounded text-base" aria-hidden="true">cloud_sync</span>
-                    <span>Conectado à internet. Sincronizando {pendingCount} treino(s)...</span>
+                    <span>
+                        {lastError
+                            ? `Falha ao sincronizar ${pendingCount} treino(s). Toque para tentar de novo.`
+                            : `Conectado à internet. Sincronizando ${pendingCount} treino(s)...`}
+                    </span>
                 </div>
                 <button
                     type="button"
-                    onClick={() => syncNow()}
+                    onClick={handleManualSync}
                     aria-label="Sincronizar treinos pendentes agora"
                     className="min-h-[44px] px-4 py-2 bg-white text-emerald-800 rounded-xl text-xs font-extrabold hover:bg-emerald-50 active:scale-95 transition-all shadow-sm flex items-center justify-center cursor-pointer"
                 >

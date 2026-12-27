@@ -1,11 +1,18 @@
-import { useState, useEffect, useCallback } from 'react';
-import { flushOfflineQueue, getPendingSyncCount } from './offlineSyncService';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import {
+    flushOfflineQueue,
+    getPendingSyncCount,
+    getLastSyncError,
+    OFFLINE_QUEUE_UPDATED_EVENT,
+    OFFLINE_QUEUE_KEY
+} from './offlineSyncService';
 
 export interface OnlineStatusState {
     isOnline: boolean;
     pendingCount: number;
     isSyncing: boolean;
-    syncNow: () => Promise<{ syncedCount: number; failedCount: number }>;
+    lastError: string | null;
+    syncNow: () => Promise<{ syncedCount: number; failedCount: number; errors: string[] }>;
     checkConnection: () => Promise<boolean>;
 }
 
@@ -113,28 +120,32 @@ export function useOnlineStatus(onSyncCompleted?: (synced: number) => void): Onl
     const [isOnline, setIsOnline] = useState<boolean>(globalIsOnline);
     const [pendingCount, setPendingCount] = useState<number>(() => getPendingSyncCount());
     const [isSyncing, setIsSyncing] = useState<boolean>(false);
+    const [lastError, setLastError] = useState<string | null>(() => getLastSyncError());
+    const autoSyncAttemptedRef = useRef(false);
 
     const refreshPending = useCallback(() => {
         setPendingCount(getPendingSyncCount());
+        setLastError(getLastSyncError());
     }, []);
 
     const syncNow = useCallback(async () => {
         const hasNet = await probeInternetConnection();
         if (!hasNet) {
-            return { syncedCount: 0, failedCount: 0 };
+            return { syncedCount: 0, failedCount: 0, errors: [] };
         }
 
         setIsSyncing(true);
         try {
             const res = await flushOfflineQueue();
             refreshPending();
+            setLastError(res.errors[0] ?? getLastSyncError());
             if (res.syncedCount > 0 && onSyncCompleted) {
                 onSyncCompleted(res.syncedCount);
             }
             if (res.failedCount > 0) {
                 probeInternetConnection();
             }
-            return { syncedCount: res.syncedCount, failedCount: res.failedCount };
+            return { syncedCount: res.syncedCount, failedCount: res.failedCount, errors: res.errors };
         } finally {
             setIsSyncing(false);
         }
@@ -162,6 +173,16 @@ export function useOnlineStatus(onSyncCompleted?: (synced: number) => void): Onl
             refreshPending();
         };
 
+        const handleQueueUpdated = () => {
+            refreshPending();
+        };
+
+        const handleStorage = (e: StorageEvent) => {
+            if (!e.key || e.key === OFFLINE_QUEUE_KEY) {
+                refreshPending();
+            }
+        };
+
         const handleVisibilityChange = () => {
             if (document.visibilityState === 'visible') {
                 refreshPending();
@@ -176,9 +197,16 @@ export function useOnlineStatus(onSyncCompleted?: (synced: number) => void): Onl
         window.addEventListener('online', handleBrowserOnline);
         window.addEventListener('offline', handleBrowserOffline);
         window.addEventListener('focus', handleVisibilityChange);
+        window.addEventListener(OFFLINE_QUEUE_UPDATED_EVENT, handleQueueUpdated);
+        window.addEventListener('storage', handleStorage);
         document.addEventListener('visibilitychange', handleVisibilityChange);
 
         refreshPending();
+
+        if (!autoSyncAttemptedRef.current && globalIsOnline && getPendingSyncCount() > 0) {
+            autoSyncAttemptedRef.current = true;
+            syncNow();
+        }
 
         const intervalId = setInterval(() => {
             if (typeof document === 'undefined' || document.visibilityState === 'visible') {
@@ -194,6 +222,8 @@ export function useOnlineStatus(onSyncCompleted?: (synced: number) => void): Onl
             window.removeEventListener('online', handleBrowserOnline);
             window.removeEventListener('offline', handleBrowserOffline);
             window.removeEventListener('focus', handleVisibilityChange);
+            window.removeEventListener(OFFLINE_QUEUE_UPDATED_EVENT, handleQueueUpdated);
+            window.removeEventListener('storage', handleStorage);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
     }, [syncNow, refreshPending]);
@@ -202,6 +232,7 @@ export function useOnlineStatus(onSyncCompleted?: (synced: number) => void): Onl
         isOnline,
         pendingCount,
         isSyncing,
+        lastError,
         syncNow,
         checkConnection: probeInternetConnection
     };

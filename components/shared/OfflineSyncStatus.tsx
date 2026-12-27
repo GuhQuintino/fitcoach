@@ -3,9 +3,19 @@ import { useOnlineStatus } from '../../utils/useOnlineStatus';
 import toast from 'react-hot-toast';
 
 const OfflineSyncStatus: React.FC = () => {
-    const { isOnline, pendingCount, isSyncing, syncNow } = useOnlineStatus((synced) => {
+    const { isOnline, pendingCount, isSyncing, lastError, syncNow } = useOnlineStatus((synced) => {
         toast.success(`${synced} treino(s) salvo(s) no servidor com sucesso! 🎉`);
     });
+
+    const handleManualSync = async () => {
+        const res = await syncNow();
+        if (res.failedCount > 0) {
+            toast.error(`Não foi possível enviar: ${res.errors[0] || 'tente novamente'}`, {
+                id: 'offline-sync-error',
+                duration: 6000
+            });
+        }
+    };
 
     if (pendingCount === 0) return null;
 
@@ -25,7 +35,11 @@ const OfflineSyncStatus: React.FC = () => {
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                         {isOnline
-                            ? (isSyncing ? 'Enviando dados para o servidor...' : 'Internet disponível. Sincronizando...')
+                            ? (isSyncing
+                                ? 'Enviando dados para o servidor...'
+                                : lastError
+                                    ? `Falha ao enviar: ${lastError}`
+                                    : 'Internet disponível. Sincronizando...')
                             : 'Será enviado automaticamente assim que a internet voltar.'}
                     </p>
                 </div>
@@ -35,7 +49,7 @@ const OfflineSyncStatus: React.FC = () => {
             {isOnline && (
                 <button
                     type="button"
-                    onClick={() => syncNow()}
+                    onClick={handleManualSync}
                     disabled={isSyncing}
                     aria-label="Sincronizar dados pendentes agora"
                     className="min-h-[44px] px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 flex-shrink-0 disabled:opacity-50"
